@@ -44,7 +44,7 @@ La primera vez tarda (10 a 30 min según la red): construye las imágenes y expo
 
 **PC del alumno ligero o completo.** Por omisión el PC del banco es **ligero**: solo terminal (≈ 0,5 GB), con todo lo que usan las guías por línea de comandos (ping, nmap, tshark, mbpoll, mosquitto, scapy, pymodbus...). El **completo** añade un escritorio en el navegador con OpenPLC Editor, QModMaster y Wireshark gráfico (≈ 4,4 GB más). Se activa solo cuando una guía lo pide: `\lab.ps1 escritorio` (y `\lab.ps1 escritorio ligero` para volver). Programar en escalera/bloques y el botón «Escritorio del PC» necesitan el completo; el portal lo avisa.
 
-El banco base ocupa unos 8 GB (sin PC completo, OpenPLC ni Node-RED: unos 3 GB). **OpenPLC y Node-RED se bajan al usarlos**: `.\lab.ps1 openplc` (CPUs + escritorio, ≈ 5,6 GB) y `.\lab.ps1 nodered` (≈ 2 GB); el portal te avisa qué ejecutar si falta. Las prácticas con servidor propio traen **imágenes extra** que solo se bajan cuando las usas:
+El banco base ocupa unos 8 GB (sin PC completo, OpenPLC ni Node-RED: unos 3 GB). **OpenPLC y Node-RED se bajan al usarlos**: `.\lab.ps1 openplc` (CPUs + escritorio, ≈ 5,6 GB) y `.\lab.ps1 nodered` (≈ 2 GB); el portal te avisa qué ejecutar si falta, y también los instala y suelta desde «Espacio en disco» (botones Instalar y Liberar espacio, y una casilla para soltar solo las imágenes de la guía anterior al preparar otra). Las prácticas con servidor propio traen **imágenes extra** que solo se bajan cuando las usas:
 
 | Práctica | Extra | Tamaño |
 |---|---|---|

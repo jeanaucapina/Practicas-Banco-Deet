@@ -196,9 +196,12 @@
     <div class="tarjeta">
       <details id="d-espacio" ontoggle="if (this.open) espacio(true)">
         <summary class="nota">Espacio en disco · imágenes extra de las prácticas</summary>
-        <div class="nota" style="margin:6px 0">Las prácticas con servidor propio (Odoo, ChirpStack, FUXA…) bajan sus imágenes la primera vez que las usas.
-          Aquí las bajas por adelantado (mejor con buena red) o las sueltas al terminar. Tus datos no se borran.</div>
+        <div class="nota" style="margin:6px 0">Las prácticas con servidor propio (Odoo, ChirpStack, FUXA…) y las partes opcionales del banco (Node-RED, OpenPLC,
+          PC con escritorio) se bajan cuando las usas. Aquí las instalas por adelantado (mejor con buena red) o las sueltas al terminar. Tus datos no se borran.</div>
+        <label class="nota" style="display:block;margin:6px 0"><input type="checkbox" id="liberar-auto" onchange="ajusteLiberar(this.checked)">
+          Soltar solas las imágenes de la guía anterior al preparar otra (recomendado: ahorra disco; la próxima vez se vuelven a bajar)</label>
         <div id="espacio-lista"></div>
+        <div class="etq" id="espacio-total" style="margin-top:6px"></div>
         <div class="pie"><button onclick="limpiarCache()" title="Residuo de construir las imágenes del banco">Limpiar caché de construcción</button>
           <span class="etq" id="espacio-cache"></span></div>
         <div class="etq" id="espacio-res"></div>
@@ -831,15 +834,21 @@ async function espacio(completo) {
     const algo = p.imagenes.some(i => i.bytes !== null);
     return (corta ? "" : "<b>" + esc(p.titulo) + "</b> · ") + '<span class="etq">' + ocupa + "</span> " +
       (b && b.estado === "bajando" ? estado :
-        (p.bajado ? "" : '<button onclick="bajarImagenes(\'' + k + '\')">Descargar</button> ') +
+        (p.bajado ? "" : '<button onclick="bajarImagenes(\'' + k + '\')">' + (p.extra ? "Instalar" : "Descargar") + '</button> ') +
         (algo ? '<button onclick="liberarImagenes(\'' + k + '\')">Liberar espacio</button>' : "") + estado);
   };
   const pid = practica && practica.id, el = $("espacio-prac");
   if (el) el.innerHTML = pid && espacioDatos[pid] ? "Imágenes extra de esta práctica: " + fila(pid, espacioDatos[pid], true) : "";
   if ($("d-espacio").open) {
     $("espacio-lista").innerHTML = Object.entries(espacioDatos).map(([k, p]) => '<div style="margin:5px 0">' + fila(k, p, false) + "</div>").join("");
+    const total = Object.values(espacioDatos).reduce((s, p) => s + (p.bajado ? p.bytes : 0), 0);
+    $("espacio-total").textContent = total ? "Ocupan ahora en este PC: hasta " + gb(total) + " (las imágenes que comparten capas ocupan menos)." : "Ninguna imagen extra instalada.";
+    if (d.ajustes) $("liberar-auto").checked = !!d.ajustes.liberar_auto;
     if (completo) $("espacio-cache").textContent = d.cache ? "Caché: " + d.cache + " (recuperable " + d.cache_recuperable + ")" : "";
   }
+}
+async function ajusteLiberar(v) {
+  await fetch("/api/ajustes?liberar_auto=" + (v ? "1" : "0"), {method: "POST"});
 }
 async function bajarImagenes(k) {
   const r = await (await fetch("/api/imagenes_bajar?id=" + k, {method: "POST"})).json();

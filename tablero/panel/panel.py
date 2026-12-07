@@ -648,7 +648,20 @@ def leer_practica(pid: str):
 # bajan por adelantado o se sueltan al terminar. NUNCA se tocan los volumenes (el trabajo
 # del alumno: base de Odoo, dispositivos de ChirpStack) ni las imagenes del propio banco.
 EXTRAS_IMG = {"fuxa": {"titulo": "FUXA (SCADA, alternativa de la L9)", "contenedores": ["tab-fuxa"],
-                       "patron": r"frangoteam/fuxa"}}
+                       "patron": r"frangoteam/fuxa"},
+              # Partes del propio banco que se instalan al usarlas (lab.ps1 ya no las crea en `arrancar`).
+              # "construir": (Dockerfile, etiqueta) se construye aqui (el contexto es /tablero, visto desde este
+              # contenedor); "crear": servicios que se crean despues con `compose create --no-build` (los bind mounts
+              # salen bien porque --project-directory es la ruta del anfitrion, como en levantar_pila).
+              "nodered": {"titulo": "Node-RED del banco (L9, L10)", "contenedores": ["tab-nodered"],
+                          "imagenes": ["tablero-nodered", "nodered/node-red:4.0"],
+                          "construir": [("Dockerfile.nodered", "tablero-nodered")],
+                          "crear": ("nodered", ["nodered"])},
+              "openplc": {"titulo": "OpenPLC: CPUs IEC 61131-3 (escalera y bloques)", "contenedores": ["tab1-openplc", "tab2-openplc"],
+                          "imagenes": ["tuttas/openplc_v3"], "crear": ("openplc", ["openplc1", "openplc2"])},
+              "pc_completo": {"titulo": "PC completo con escritorio (OpenPLC Editor, QModMaster, Wireshark)", "contenedores": [],
+                              "imagenes": ["tablero-editor", "advian/openplc_editor:ubuntu-jammy-2024-10-09"],
+                              "construir": [("Dockerfile.editor", "tablero-editor")], "especial": "pc_completo"}}
 bajadas = {}          # clave -> {"estado": bajando|listo|error, actual, hechas, total, salida, t}
 
 
@@ -664,7 +677,7 @@ def _imagenes_de(ruta: str):
 def _protegidas():
     """Imagenes del propio banco (compose principal): nunca se sueltan desde el portal."""
     prot = {i for i in _imagenes_de(os.path.join(RAIZ, "docker-compose.yml"))
-            if not any(re.search(e["patron"], i) for e in EXTRAS_IMG.values())}
+            if not any(re.search(e["patron"], i) for e in EXTRAS_IMG.values() if "patron" in e)}
     # ...y las bases de sus Dockerfile (python:3.12-slim lo usan el panel, la pasarela y el MES de la L11)
     try:
         for f in os.listdir(RAIZ):
@@ -673,6 +686,8 @@ def _protegidas():
                     prot.update(re.findall(r"^FROM\s+(?:--\S+\s+)?([^\s]+)", g.read(), re.M))
     except OSError:
         pass
+    for e in EXTRAS_IMG.values():            # lo que se baja bajo demanda (y sus bases) se puede soltar
+        prot.difference_update(e.get("imagenes", []))
     return prot
 
 
@@ -692,9 +707,10 @@ def paquetes_imagenes():
             res[p["id"]] = {"titulo": "%s · %s" % (p["id"], p["titulo"]), "imagenes": imgs, "contenedores": []}
     base = _imagenes_de(os.path.join(RAIZ, "docker-compose.yml"))
     for k, e in EXTRAS_IMG.items():
-        imgs = [i for i in base if re.search(e["patron"], i)]
+        imgs = list(e["imagenes"]) if "imagenes" in e else [i for i in base if re.search(e["patron"], i)]
         if imgs:
-            res[k] = {"titulo": e["titulo"], "imagenes": imgs, "contenedores": e["contenedores"]}
+            res[k] = {"titulo": e["titulo"], "imagenes": imgs, "contenedores": e["contenedores"],
+                      "extra": "construir" in e or "crear" in e}
     for k, r in res.items():
         r["imagenes"] = [{"nombre": i, "bytes": _tam_imagen(i)} for i in r["imagenes"]]
         r["bajado"] = all(i["bytes"] is not None for i in r["imagenes"])
@@ -716,6 +732,91 @@ def _contenedores_pila(clave: str, extra):
         rc, out = docker("ps", "-a", "-q", "--filter", "name=^%s$" % nombre, timeout=10)
         ids += out.split()
     return ids
+
+
+AJUSTES_ARCHIVO = os.path.join(RAIZ, "run", "panel_ajustes.json")
+AJUSTES_BASE = {"liberar_auto": True}        # al preparar otra guia, se sueltan las imagenes de la anterior
+
+
+def ajustes():
+    try:
+        with open(AJUSTES_ARCHIVO, encoding="utf-8") as f:
+            return {**AJUSTES_BASE, **json.load(f)}
+    except (OSError, ValueError):
+        return dict(AJUSTES_BASE)
+
+
+def guardar_ajustes(**cambios):
+    a = ajustes()
+    a.update(cambios)
+    try:
+        os.makedirs(os.path.dirname(AJUSTES_ARCHIVO), exist_ok=True)
+        with open(AJUSTES_ARCHIVO, "w", encoding="utf-8") as f:
+            json.dump(a, f)
+    except OSError:
+        pass
+    return a
+
+
+def _compose_banco(*args, perfiles=("pasarela",), timeout=300):
+    """`docker compose` del banco principal desde este contenedor (proyecto «tablero»): los bind mounts usan
+    la ruta del anfitrion; sin construir (las imagenes se construyen aparte, con el contexto de /tablero)."""
+    base = os.environ.get("PANEL_DIR_HOST") or _dir_host_tablero()
+    if not base:
+        return 1, "no se pudo localizar la carpeta del banco"
+    cab = ["compose", "-p", "tablero", "-f", os.path.join(RAIZ, "docker-compose.yml"), "--project-directory", base]
+    for p in perfiles:
+        cab += ["--profile", p]
+    return docker(*cab, *args, timeout=timeout)
+
+
+def _modo_pc(modo: str):
+    try:
+        with open(os.path.join(RAIZ, "run", "pc_modo.txt"), "w", encoding="ascii") as f:
+            f.write(modo)
+    except OSError:
+        pass
+
+
+def _cambiar_pc(a_completo: bool):
+    """Mismo nombre de contenedor (tab-editor) en los dos modos: se quita el actual y se crea el otro."""
+    docker("rm", "-f", "tab-editor", timeout=60)
+    perfil, svc = ("escritorio", "editor") if a_completo else ("pc", "pc")
+    rc, out = _compose_banco("up", "-d", "--no-build", svc, perfiles=("pasarela", perfil), timeout=300)
+    if rc == 0:
+        _modo_pc("escritorio" if a_completo else "pc")
+    return rc, out
+
+
+def _instalar_extra(clave: str, e: dict):
+    b = bajadas[clave]
+    for i, (dockerfile, etiqueta) in enumerate(e.get("construir", [])):
+        b.update(actual="construyendo %s (la primera vez tarda varios minutos y necesita internet)" % etiqueta, hechas=i)
+        rc, out = docker("build", "-f", os.path.join(RAIZ, dockerfile), "-t", etiqueta, RAIZ, timeout=3600)
+        if rc != 0:
+            b.update(estado="error", salida="No se pudo construir %s: %s" % (etiqueta, out.strip().splitlines()[-1][:200] if out.strip() else "sin respuesta"))
+            return
+    if "construir" not in e:                                   # imagenes de un registro (OpenPLC)
+        for img in e["imagenes"]:
+            b.update(actual=img)
+            rc, out = docker("pull", img, timeout=3600)
+            if rc != 0:
+                b.update(estado="error", salida="No se pudo bajar %s" % img)
+                return
+    b.update(actual="creando los contenedores")
+    if e.get("especial") == "pc_completo":
+        rc, out = _cambiar_pc(True)
+    elif "crear" in e:
+        perfil, servicios = e["crear"]
+        rc, out = _compose_banco("create", "--no-build", *servicios, perfiles=("pasarela", perfil), timeout=300)
+    else:
+        rc, out = 0, ""
+    if rc != 0:
+        b.update(estado="error", salida="Se bajaron las imagenes pero no se crearon los contenedores: %s" % (out.strip().splitlines()[-1][:200] if out.strip() else "sin detalle"))
+        return
+    b.update(estado="listo", hechas=1, actual="", salida="Listo.")
+    with cerrojo:
+        estado["t_contenedores"] = 0
 
 
 def _bajar(clave: str, imgs):
@@ -741,6 +842,18 @@ def bajar_imagenes(clave: str):
     if (bajadas.get(clave) or {}).get("estado") == "bajando":
         return False, "Ya se están bajando"
     pend = [i["nombre"] for i in paq["imagenes"] if i["bytes"] is None]
+    e = EXTRAS_IMG.get(clave, {})
+    if e.get("construir") or e.get("crear"):          # instalar = bajar/construir + crear los contenedores
+        if e.get("especial") == "pc_completo":
+            rc_i, img_i = docker("inspect", "tab-editor", "--format", "{{.Config.Image}}", timeout=10)
+            existen = rc_i == 0 and img_i.strip().startswith("tablero-editor")
+        else:
+            existen = bool(_contenedores_pila(clave, paq["contenedores"]))
+        if not pend and existen:
+            return True, "Ya está instalado"
+        bajadas[clave] = {"estado": "bajando", "actual": "preparando", "hechas": 0, "total": 1, "salida": "", "t": time.time()}
+        threading.Thread(target=_instalar_extra, args=(clave, e), daemon=True).start()
+        return True, "Instalando… (puede tardar varios minutos; necesita internet la primera vez)"
     if not pend:
         return True, "Ya están en este PC"
     bajadas[clave] = {"estado": "bajando", "actual": pend[0], "hechas": 0, "total": len(pend), "salida": "", "t": time.time()}
@@ -757,7 +870,11 @@ def liberar_imagenes(clave: str):
         return False, "Se están bajando: espera a que termine"
     protegidas = _protegidas()
     ids = _contenedores_pila(clave, paq["contenedores"])
-    if ids:
+    if EXTRAS_IMG.get(clave, {}).get("especial") == "pc_completo":
+        rc, out = _cambiar_pc(False)                  # vuelve al PC ligero (tablero-pc, que se conserva)
+        if rc != 0:
+            return False, "No se pudo volver al PC ligero, asi que no se borra el completo: %s" % (out.strip().splitlines()[-1][:200] if out.strip() else "")
+    elif ids:
         docker("rm", "-f", *ids, timeout=120)
     liberado, notas = 0, []
     for im in paq["imagenes"]:
@@ -801,6 +918,14 @@ def _bajar_otras_pilas(pid: str):
             practicas.add(m.group(1))
     if ids:
         docker("rm", "-f", *ids, timeout=120)
+    if practicas and ajustes().get("liberar_auto"):
+        def _soltar(claves):
+            for c in claves:
+                try:
+                    liberar_imagenes(c)                  # sin volumenes; sin -f: si algo la usa, se conserva
+                except Exception as err:                  # noqa: BLE001  # segundo plano: que no tumbe el panel
+                    print("liberar_auto %s: %s" % (c, err), flush=True)
+        threading.Thread(target=_soltar, args=(sorted(practicas),), daemon=True).start()
     return sorted(practicas)
 
 
@@ -1754,8 +1879,10 @@ class Atender(BaseHTTPRequestHandler):
             if not self._docente():
                 return self._json({"ok": False, "salida": "Solo el docente"}, 403)
             return self._json(estado_lora_demo())
+        if u.path == "/api/ajustes":
+            return self._json(ajustes())
         if u.path == "/api/espacio":
-            d = {"paquetes": paquetes_imagenes()}
+            d = {"paquetes": paquetes_imagenes(), "ajustes": ajustes()}
             if q.get("completo"):
                 d["cache"], d["cache_recuperable"] = tam_cache_construccion()
             return self._json(d)
@@ -1985,6 +2112,10 @@ class Atender(BaseHTTPRequestHandler):
         if u.path == "/api/fabrica":
             ok, txt = fabrica(q.get("equipo", [""])[0])
             return self._json({"ok": ok, "salida": txt})
+        if u.path == "/api/ajustes":
+            if "liberar_auto" in q:
+                guardar_ajustes(liberar_auto=q["liberar_auto"][0] in ("1", "true"))
+            return self._json(ajustes())
         if u.path == "/api/imagenes_bajar":
             ok, txt = bajar_imagenes(q.get("id", [""])[0])
             return self._json({"ok": ok, "salida": txt})
