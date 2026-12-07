@@ -127,6 +127,17 @@ function IPs-PC {
         $fis -contains $_.InterfaceIndex -and $_.IPAddress -notmatch '^169\.254\.' }).IPAddress)
 }
 
+# Tras construir las imagenes queda una cache de construccion (~1,3 GB) que no hace falta para usar el banco.
+function Aviso-Cache {
+    try {
+        $l = docker system df --format "{{.Type}}|{{.Size}}" 2>$null | Where-Object { $_ -like "Build Cache*" }
+        $tam = if ($l) { ($l -split "\|")[1] } else { "" }
+        if ($tam -and $tam -ne "0B") {
+            Write-Host "  Espacio: la construccion dejo ~$tam de cache que no necesitas. Para recuperarlo: en el panel, «Espacio en disco» > Limpiar cache de construccion (o: docker builder prune -af)." -ForegroundColor Yellow
+        }
+    } catch { }
+}
+
 function Abrir-Firewall {
     # La WiFi del campus queda como red "Publica" y Windows bloquea todo lo
     # entrante: sin esta regla las gafas nunca llegan al 7070 por WiFi.
@@ -210,6 +221,7 @@ switch ($accion) {
         Write-Host "  Taller U6 (seguridad): atacante 192.168.1.101, terminal http://localhost:7682"
         Write-Host "  Tramas en vivo: en la pantalla del PC dentro de las gafas."
         Write-Host "  Panel del laboratorio (todo en una pagina): http://localhost:$puertoPanel" -ForegroundColor Green
+        Aviso-Cache
         Write-Host "  Para apagarlo todo:  .\lab.ps1 parar" -ForegroundColor Cyan
         Start-Process "http://localhost:$puertoPanel"
     }
@@ -228,6 +240,7 @@ switch ($accion) {
         Write-Host "  Laboratorio en el navegador (3D + programar): http://localhost:$puertoPanel/lab" -ForegroundColor Green
         Write-Host "  Panel tecnico:                                http://localhost:$puertoPanel"
         Write-Host "  Tablero 3D solo:                              http://localhost:8091"
+        Aviso-Cache
         Write-Host "  Para apagarlo todo:  .\lab.ps1 parar" -ForegroundColor Cyan
         Start-Process "http://localhost:$puertoPanel/lab"
     }
