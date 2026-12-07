@@ -526,8 +526,20 @@ async function fabrica() {
 }
 
 // ── Escalera ────────────────────────────────────────────────────────────
+// El PC del banco es ligero (solo terminal) por omisión; el escritorio (OpenPLC Editor, QModMaster, Wireshark gráfico) es el PC completo.
+async function pcCompleto(para) {
+  let m = "ninguno";
+  try { m = (await (await fetch("/api/modo_pc", {cache: "no-store"})).json()).modo; } catch (e) {}
+  if (m === "ligero") {
+    $("resultado").innerHTML = '<div class="etq" style="color:var(--naranja,#e8a33d)">' + esc(para) + " necesita el <b>PC completo</b> (escritorio en el navegador, unos 4,4 GB más de disco). "
+      + "En el PC donde corre Docker, ejecuta <code>.\\lab.ps1 escritorio</code> y vuelve a pulsar. Para volver al ligero: <code>.\\lab.ps1 escritorio ligero</code>.</div>";
+    return false;
+  }
+  return true;
+}
 async function programarEscalera() {
   const e = EQUIPOS.find(x => x.id === sel);
+  if (!(await pcCompleto("Programar en escalera / bloques"))) return;
   $("resultado").innerHTML = '<div class="etq">Encendiendo el editor y la CPU de OpenPLC…</div>';
   const r = await fetch("/api/preparar?equipo=" + sel + "&modo=openplc", {method: "POST"});
   const d = await r.json();
@@ -589,6 +601,7 @@ function abrirNodered(url) {
   probar(); temporizadorNR = setInterval(probar, 2000);
 }
 async function escritorioPC() {
+  if (!(await pcCompleto("El escritorio del PC"))) return;
   await fetch("/api/openplc?accion=start&que=editor", {method: "POST"});
   $("editor-info").innerHTML = "PC del banco (<b>192.168.1.100</b> cuando su cable LAN va al switch). Barra de abajo: terminal, Wireshark, QModMaster, navegador, OpenPLC.";
   abrirEditor();

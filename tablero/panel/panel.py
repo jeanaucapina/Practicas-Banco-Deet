@@ -1652,6 +1652,11 @@ class Atender(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             with open(os.path.join(AQUI, "index.html"), "rb") as f:
                 return self._texto(f.read(), "text/html; charset=utf-8")
+        if u.path == "/api/modo_pc":                    # PC del alumno: "ligero" (solo terminal, imagen tablero-pc) o "completo" (escritorio, tablero-editor)
+            rc, img = docker("inspect", "tab-editor", "--format", "{{.Config.Image}}", timeout=10)
+            img = img.strip() if rc == 0 else ""
+            modo = "completo" if img.startswith("tablero-editor") else ("ligero" if img.startswith("tablero-pc") else "ninguno")
+            return self._json({"modo": modo, "imagen": img})
         if u.path == "/api/identidad":                  # el dashboard de Laboratorios Virtuales reconoce asi ESTE portal (y no otro servicio en el mismo puerto); solo una constante
             b = b'{"portal":"tablero-deet"}'
             self.send_response(200)

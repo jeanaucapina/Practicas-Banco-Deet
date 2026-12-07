@@ -42,6 +42,8 @@ La primera vez tarda (10 a 30 min según la red): construye las imágenes y expo
 
 ## Espacio en disco: imágenes bajo demanda
 
+**PC del alumno ligero o completo.** Por omisión el PC del banco es **ligero**: solo terminal (≈ 0,5 GB), con todo lo que usan las guías por línea de comandos (ping, nmap, tshark, mbpoll, mosquitto, scapy, pymodbus...). El **completo** añade un escritorio en el navegador con OpenPLC Editor, QModMaster y Wireshark gráfico (≈ 4,4 GB más). Se activa solo cuando una guía lo pide: `\lab.ps1 escritorio` (y `\lab.ps1 escritorio ligero` para volver). Programar en escalera/bloques y el botón «Escritorio del PC» necesitan el completo; el portal lo avisa.
+
 El banco base ocupa unos 8 GB. Las prácticas con servidor propio traen **imágenes extra** que solo se bajan cuando las usas:
 
 | Práctica | Extra | Tamaño |
@@ -70,7 +72,7 @@ Todos escuchan solo en tu PC (`127.0.0.1`), salvo el 7070 (gafas) y el 102 (S7).
 | 8090 | portal y panel del laboratorio |
 | 8091 | tablero 3D |
 | 7070 | pasarela (gafas Quest) |
-| 6080, 7681, 7682 | escritorio, terminal del PC y terminal del atacante (U6) |
+| 6080, 7681, 7682 | escritorio (solo con el PC completo), terminal del PC y terminal del atacante (U6) |
 | 8081, 8082 | OpenPLC de cada tablero |
 | 102 | S7-1200 simulado |
 | 1890 | Node-RED del banco (L9) |

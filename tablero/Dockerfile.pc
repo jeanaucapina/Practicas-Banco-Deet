@@ -1,0 +1,23 @@
+# PC del alumno, versión LIGERA (≈ 0,6 GB frente a los ≈ 4,4 GB de Dockerfile.editor).
+# Mismas herramientas de línea de comandos que usan las guías y el autocorrector
+# (ip, ping, nmap, tcpdump, tshark, mbpoll, mosquitto, picocom, scapy, pymodbus...),
+# terminal web (ttyd, 7681) y el convertidor USB-RS485 (/dev/ttyUSB0). NO trae escritorio:
+# ni OpenPLC Editor, ni Wireshark gráfico, ni QModMaster, ni Falkon. Para esos, `.\lab.ps1 escritorio`
+# cambia este PC por el completo (Dockerfile.editor) cuando una guía lo pide.
+# El atacante del Taller U6 usa esta misma imagen (solo necesita terminal).
+FROM python:3.12-slim
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        iproute2 iputils-ping net-tools netcat-openbsd nmap tcpdump tshark \
+        mbpoll mosquitto-clients socat picocom minicom curl less nano sudo iperf3 \
+        procps ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+# ttyd no esta en los repositorios de Debian bookworm: binario estatico de su release (1.7.7).
+RUN curl -fsSL -o /usr/local/bin/ttyd "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.$(uname -m)" \
+    && chmod +x /usr/local/bin/ttyd && ttyd --version
+RUN pip install --no-cache-dir pymodbus==3.6.9 scapy==2.5.0 paho-mqtt==1.6.1
+COPY openplc/pc_arranque.sh /usr/local/bin/pc_arranque.sh
+# Convertidor USB-RS485 (/dev/ttyUSB0) con la misma capa física que los equipos
+COPY openplc/usb485.py dispositivos/bus485.py /opt/banco/
+RUN sed -i 's/\r$//' /usr/local/bin/pc_arranque.sh && chmod +x /usr/local/bin/pc_arranque.sh
+ENTRYPOINT ["/usr/local/bin/pc_arranque.sh"]

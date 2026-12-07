@@ -22,6 +22,9 @@ Laboratorio VR en Windows: todo lo que corre en Docker, en un solo sitio.
                          (t1.controllino, t2.controllino, t1.esp32plc, t2.esp32plc);
                          "fabrica" en vez del .ino vuelve al programa de fabrica
   .\lab.ps1 serie <equipo>   monitor serie de ese equipo (Ctrl+C para salir)
+  .\lab.ps1 escritorio [ligero]  PC del alumno COMPLETO (escritorio en el navegador: OpenPLC Editor, QModMaster,
+                         Wireshark; http://localhost:6080; ~4,4 GB mas de disco). "ligero" vuelve al PC de solo terminal
+                         (por defecto, ~0,6 GB). Hace falta el completo para la escalera LD/FBD y QModMaster.
   .\lab.ps1 openplc [parar]  OpenPLC por tablero (programas LD/FBD/ST de OpenPLC Editor):
                          web http://localhost:8081 (T1) y :8082 (T2), usuario openplc/openplc
   .\lab.ps1 subir t1.openplc <programa.st>   carga un .st sin pasar por la web
@@ -61,7 +64,21 @@ if ($env:TAB_PANEL_PUERTO) {
 # con "Stop" eso se toma como un error y corta el script.
 $ErrorActionPreference = "Continue"
 $raiz = $PSScriptRoot
-$compose = @("compose", "-f", "$raiz\tablero\docker-compose.yml", "--profile", "pasarela")
+# PC del alumno: "pc" (ligero, solo terminal, por defecto) o "escritorio" (completo, 4,4 GB). Se recuerda en run\pc_modo.txt.
+# Los dos se llaman tab-editor, asi que solo uno puede existir a la vez.
+$modoArchivo = "$raiz\tablero\run\pc_modo.txt"
+$modoPC = "pc"
+if ((Test-Path $modoArchivo) -and ((Get-Content $modoArchivo -Raw).Trim() -eq "escritorio")) { $modoPC = "escritorio" }
+# Instalacion anterior a la version ligera: ya existe un tab-editor con el escritorio. Se respeta (modo completo): si no,
+# el nombre chocaria con el del PC ligero y `arrancar` fallaria. Para pasarse al ligero: .\lab.ps1 escritorio ligero
+if (-not (Test-Path $modoArchivo)) {
+    try {
+        $imgPC = (docker inspect -f "{{.Config.Image}}" tab-editor 2>$null)
+        if ($LASTEXITCODE -eq 0 -and "$imgPC" -like "tablero-editor*") { $modoPC = "escritorio" }
+    } catch { }
+}
+$servicioPC = if ($modoPC -eq "escritorio") { "editor" } else { "pc" }
+$compose = @("compose", "-f", "$raiz\tablero\docker-compose.yml", "--profile", "pasarela", "--profile", $modoPC)
 $todos = $compose + @("--profile", "openplc", "--profile", "nodered", "--profile", "scada")  # para parar tambien OpenPLC, Node-RED y FUXA
 $godot = "$env:LOCALAPPDATA\Godot463\Godot_v4.6.3-stable_win64_console.exe"
 
@@ -173,11 +190,11 @@ switch ($accion) {
         Registrar-Esquema
         Web-Target
         docker @compose up -d --build
-        # El editor de escalera queda encendido; las CPUs de OpenPLC, creadas pero
+        # El PC del alumno queda encendido; las CPUs de OpenPLC, creadas pero
         # paradas: se encienden desde el panel (o .\lab.ps1 openplc), porque
         # mandan en las salidas del Controllino.
         docker @todos create --build openplc1 openplc2 nodered 2>$null | Out-Null
-        docker @todos up -d --build editor 2>$null | Out-Null     # el editor no toca el Controllino: siempre listo
+        docker @todos up -d --build $servicioPC 2>$null | Out-Null     # el editor no toca el Controllino: siempre listo
         Abrir-Firewall
         if (Avisar-Gafas) {
             Write-Host "Gafas por USB: conectadas y con la IP actual del PC; ya puedes desenchufarlas." -ForegroundColor Green
@@ -207,7 +224,7 @@ switch ($accion) {
             exit 1
         }
         docker @todos create --build openplc1 openplc2 nodered 2>$null | Out-Null
-        docker @todos up -d --build editor 2>$null | Out-Null
+        docker @todos up -d --build $servicioPC 2>$null | Out-Null
         Write-Host ""
         Write-Host "  Laboratorio en el navegador (3D + programar): http://localhost:$puertoPanel/lab" -ForegroundColor Green
         Write-Host "  Panel tecnico:                                http://localhost:$puertoPanel"
@@ -361,12 +378,38 @@ switch ($accion) {
         docker restart $c | Out-Null
         Write-Host "Subido: $equipo corre $($ino.Name). Monitor serie: .\lab.ps1 serie $equipo" -ForegroundColor Green
     }
+    "escritorio" {
+        Docker-Listo
+        $nuevo = if ($preset -in @("ligero", "parar")) { "pc" } else { "escritorio" }
+        # Mismo nombre de contenedor: se quita el actual (no tiene datos propios; las carpetas de trabajo son de la maquina) y se crea el otro.
+        docker rm -f tab-editor 2>$null | Out-Null
+        New-Item -ItemType Directory -Force "$raiz\tablero\run" | Out-Null
+        Set-Content -Path $modoArchivo -Value $nuevo -Encoding ascii
+        $svc = if ($nuevo -eq "escritorio") { "editor" } else { "pc" }
+        $cmp = @("compose", "-f", "$raiz\tablero\docker-compose.yml", "--profile", "pasarela", "--profile", $nuevo)
+        docker @cmp up -d --build $svc
+        if ($LASTEXITCODE -ne 0) { Write-Host "No se pudo levantar el PC ($svc)." -ForegroundColor Red; exit 1 }
+        if ($nuevo -eq "escritorio") {
+            Write-Host "PC completo: escritorio en http://localhost:6080 y terminal en http://localhost:7681" -ForegroundColor Green
+            Write-Host "Para volver al PC ligero (solo terminal): .\lab.ps1 escritorio ligero" -ForegroundColor Cyan
+        } else {
+            Write-Host "PC ligero (solo terminal): http://localhost:7681. El completo: .\lab.ps1 escritorio" -ForegroundColor Green
+        }
+    }
     "openplc" {
         Docker-Listo
         if ($preset -eq "parar") {
-            docker @todos stop openplc1 openplc2 editor | Out-Null
+            docker @todos stop openplc1 openplc2 | Out-Null
             Write-Host "OpenPLC parado: el Controllino vuelve a mandar solo." -ForegroundColor Green
             break
+        }
+        if ($modoPC -ne "escritorio") {
+            Write-Host "OpenPLC necesita el PC completo (escritorio con OpenPLC Editor): lo activo (descarga ~4,4 GB la primera vez)." -ForegroundColor Yellow
+            & $PSCommandPath escritorio
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $modoPC = "escritorio"; $servicioPC = "editor"
+            $compose = @("compose", "-f", "$raiz\tablero\docker-compose.yml", "--profile", "pasarela", "--profile", "escritorio")
+            $todos = $compose + @("--profile", "openplc", "--profile", "nodered", "--profile", "scada")
         }
         docker @todos up -d --build openplc1 openplc2 editor
         Write-Host ""

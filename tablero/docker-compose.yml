@@ -259,11 +259,32 @@ services:
     networks:
       tab_lan: {ipv4_address: 192.168.1.31}
 
+  # PC del alumno, versión LIGERA (solo terminal, ~0,6 GB): lo que arranca `.\lab.ps1 arrancar`.
+  # Mismo nombre de contenedor que el PC completo (`editor`, perfil escritorio): el panel, la
+  # pasarela y el autocorrector lo llaman tab-editor en ambos casos. Terminal web: 7681.
+  pc:
+    profiles: ["pc"]
+    build: {context: ., dockerfile: Dockerfile.pc}
+    image: tablero-pc
+    container_name: tab-editor
+    hostname: pc-banco
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - ./openplc/proyectos:/proyectos
+      - ./openplc/ejemplos:/ejemplos:ro
+      - ./run/pc:/root/trabajo
+    ports: ["127.0.0.1:7681:7681"]
+    restart: "no"
+    stop_grace_period: 1s
+    networks:
+      tab_gestion: {}
+      pn_lab: {ipv4_address: 172.29.0.10}
+
   # OpenPLC Editor en el navegador (noVNC): http://localhost:6080. Los
   # proyectos y los .st generados van a /proyectos = tablero/openplc/proyectos,
   # de donde el panel del PC los carga en el OpenPLC de cada tablero.
   editor:
-    profiles: ["openplc"]
+    profiles: ["escritorio"]     # PC completo (escritorio, ~4,4 GB). Mismo nombre que `pc`: solo uno a la vez (`.\lab.ps1 escritorio`)
     build: {context: ., dockerfile: Dockerfile.editor}
     image: tablero-editor
     container_name: tab-editor
@@ -289,8 +310,8 @@ services:
   # mosquitto-clients. Solo se usa para atacar el PROPIO banco, en el segmento aislado.
   atacante:
     profiles: ["pasarela"]
-    build: {context: ., dockerfile: Dockerfile.editor}   # sin esto, en un PC limpio compose intenta bajar "tablero-editor" y falla
-    image: tablero-editor
+    build: {context: ., dockerfile: Dockerfile.pc}   # la imagen ligera del PC (solo terminal); sin build, en un PC limpio compose intenta bajar "tablero-pc" y falla
+    image: tablero-pc
     container_name: tab-atacante
     hostname: atacante
     cap_add: [NET_ADMIN, NET_RAW]
