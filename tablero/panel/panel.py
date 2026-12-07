@@ -595,6 +595,8 @@ def preparar(equipo: str, modo: str):
     with cerrojo:
         estado["t_contenedores"] = 0
     if rc != 0:
+        if "No such container" in out:
+            return False, "OpenPLC no esta instalado en este banco (se baja al usarlo). En el PC con Docker, en PowerShell: .\\lab.ps1 openplc  (descarga ~5,6 GB la primera vez) y vuelve a pulsar."
         return False, "No arranca OpenPLC: " + out[-300:]
     auto["destino"] = "t" + n
     # Cable al switch (si no esta ya) y modo esclavo.
@@ -1891,6 +1893,9 @@ class Atender(BaseHTTPRequestHandler):
             rc, out = docker(acc, *que, timeout=60)
             with cerrojo:
                 estado["t_contenedores"] = 0
+            if rc != 0 and acc == "start" and "No such container" in out:
+                falta = {"tab-nodered": ".\\lab.ps1 nodered", "tab-editor": ".\\lab.ps1 escritorio"}.get(que[0], ".\\lab.ps1 openplc")
+                out = "Eso no esta instalado en este banco (se baja al usarlo). En el PC con Docker, en PowerShell: %s y vuelve a pulsar." % falta
             return self._json({"ok": rc == 0, "salida": out})
         if u.path == "/api/montar":
             # Cablea el banco como lo pide una practica: {"cables": [[a, b], ...],

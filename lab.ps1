@@ -28,6 +28,8 @@ Laboratorio VR en Windows: todo lo que corre en Docker, en un solo sitio.
   .\lab.ps1 openplc [parar]  OpenPLC por tablero (programas LD/FBD/ST de OpenPLC Editor):
                          web http://localhost:8081 (T1) y :8082 (T2), usuario openplc/openplc
   .\lab.ps1 subir t1.openplc <programa.st>   carga un .st sin pasar por la web
+  .\lab.ps1 nodered [parar|quitar]  Node-RED del banco (L9, L10): http://localhost:1890. La primera vez construye
+                         la imagen (~2 GB, necesita internet); "quitar" la suelta de nuevo.
   .\lab.ps1 scada [parar]    FUXA, SCADA/HMI web (alternativa al Node-RED de la L9):
                          http://localhost:1891, conectado al banco por Modbus TCP y MQTT
   .\lab.ps1 scada quitar    como parar, y suelta la imagen de FUXA (2,3 GB) hasta la proxima vez
@@ -190,10 +192,8 @@ switch ($accion) {
         Registrar-Esquema
         Web-Target
         docker @compose up -d --build
-        # El PC del alumno queda encendido; las CPUs de OpenPLC, creadas pero
-        # paradas: se encienden desde el panel (o .\lab.ps1 openplc), porque
-        # mandan en las salidas del Controllino.
-        docker @todos create --build openplc1 openplc2 nodered 2>$null | Out-Null
+        # El PC del alumno queda encendido. OpenPLC (CPUs + editor, ~5,6 GB con el PC completo) y Node-RED (~2 GB)
+        # NO se crean aqui: se bajan al usarlos con .\lab.ps1 openplc y .\lab.ps1 nodered.
         docker @todos up -d --build $servicioPC 2>$null | Out-Null     # el editor no toca el Controllino: siempre listo
         Abrir-Firewall
         if (Avisar-Gafas) {
@@ -223,7 +223,6 @@ switch ($accion) {
             Write-Host "No se pudo levantar el banco (el error esta arriba). Revisa que Docker Desktop este en Running, que haya internet y 20 GB libres, y repite." -ForegroundColor Red
             exit 1
         }
-        docker @todos create --build openplc1 openplc2 nodered 2>$null | Out-Null
         docker @todos up -d --build $servicioPC 2>$null | Out-Null
         Write-Host ""
         Write-Host "  Laboratorio en el navegador (3D + programar): http://localhost:$puertoPanel/lab" -ForegroundColor Green
@@ -377,6 +376,19 @@ switch ($accion) {
         }
         docker restart $c | Out-Null
         Write-Host "Subido: $equipo corre $($ino.Name). Monitor serie: .\lab.ps1 serie $equipo" -ForegroundColor Green
+    }
+    "nodered" {
+        Docker-Listo
+        if ($preset -eq "parar") { docker @todos stop nodered | Out-Null; Write-Host "Node-RED parado." -ForegroundColor Green; break }
+        if ($preset -eq "quitar") {
+            docker @todos rm -f -s nodered | Out-Null
+            docker rmi tablero-nodered 2>$null | Out-Null
+            Write-Host "Node-RED quitado (se vuelve a construir con .\lab.ps1 nodered)." -ForegroundColor Green
+            break
+        }
+        docker @todos up -d --build nodered
+        if ($LASTEXITCODE -ne 0) { Write-Host "No se pudo levantar Node-RED (revisa internet: construye la imagen la primera vez)." -ForegroundColor Red; exit 1 }
+        Write-Host "Node-RED del banco: http://localhost:1890  (broker 192.168.1.50 y los PLC). Para pararlo: .\lab.ps1 nodered parar" -ForegroundColor Green
     }
     "escritorio" {
         Docker-Listo
