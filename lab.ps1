@@ -1,4 +1,4 @@
-<#
+﻿<#
 Laboratorio VR en Windows: todo lo que corre en Docker, en un solo sitio.
 
   .\lab.ps1 arrancar    tableros + broker + pasarela + puerta 7070; abre el 7070 en
@@ -48,6 +48,15 @@ usando el laboratorio, `.\lab.ps1 parar`.
 #>
 param([string]$accion = "estado", [string]$preset = "Quest Win", [string]$archivo = "")
 
+# Puerto del panel configurable para convivir con otro servicio en 8090.
+$puertoPanel = 8090
+if ($env:TAB_PANEL_PUERTO) {
+    if (-not [int]::TryParse($env:TAB_PANEL_PUERTO, [ref]$puertoPanel) -or $puertoPanel -lt 1024 -or $puertoPanel -gt 65535) {
+        throw "TAB_PANEL_PUERTO debe ser un puerto entre 1024 y 65535."
+    }
+}
+
+
 # Continue: docker y adb escriben el progreso por stderr, y en PowerShell 5.1
 # con "Stop" eso se toma como un error y corta el script.
 $ErrorActionPreference = "Continue"
@@ -62,6 +71,23 @@ function Docker-Listo {
         Write-Host "Docker Desktop no esta arrancado. Abrelo y repite." -ForegroundColor Yellow
         exit 1
     }
+    if (-not $env:TAB_PANEL_PUERTO) {
+        # Reutilizar el puerto del panel que ya corre, también desde otra terminal.
+        $publicado = @(docker port tab-panel 8090/tcp 2>$null) | Select-Object -First 1
+        if ($publicado -match ':(\d+)$') {
+            $script:puertoPanel = [int]$Matches[1]
+        } else {
+            $ocupados = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners().Port)
+            foreach ($candidato in @(8090) + @(8096..8106)) {
+                if ($ocupados -notcontains $candidato) {
+                    $script:puertoPanel = $candidato
+                    break
+                }
+            }
+            if ($ocupados -contains $script:puertoPanel) { throw "No hay un puerto libre para el panel (8090, 8096-8106)." }
+        }
+        $env:TAB_PANEL_PUERTO = [string]$script:puertoPanel
+    }
 }
 
 function Gafas {
@@ -70,7 +96,9 @@ function Gafas {
     return [bool]$l
 }
 
-$paquetes = @("org.ucuenca.tablero.win", "org.ucuenca.tablero")
+$paquetes = @("org.ucuenca.tablero.win", "org.ucuenca.tablero",
+              "org.ucuenca.teleoparm.win", "org.ucuenca.teleoparm",
+              "org.ucuenca.teleoparm.duo", "org.ucuenca.teleoparm.duo2")
 $regla = "Tablero DEET - pasarela 7070"
 
 function IPs-PC {
@@ -164,9 +192,9 @@ switch ($accion) {
         Write-Host "  S7-1200 simulado (S7comm): 127.0.0.1:102 desde este PC, rack 0 slot 1 (192.168.1.40 en la LAN)"
         Write-Host "  Taller U6 (seguridad): atacante 192.168.1.101, terminal http://localhost:7682"
         Write-Host "  Tramas en vivo: en la pantalla del PC dentro de las gafas."
-        Write-Host "  Panel del laboratorio (todo en una pagina): http://localhost:8090" -ForegroundColor Green
+        Write-Host "  Panel del laboratorio (todo en una pagina): http://localhost:$puertoPanel" -ForegroundColor Green
         Write-Host "  Para apagarlo todo:  .\lab.ps1 parar" -ForegroundColor Cyan
-        Start-Process "http://localhost:8090"
+        Start-Process "http://localhost:$puertoPanel"
     }
     "navegador" {
         Docker-Listo
@@ -181,11 +209,11 @@ switch ($accion) {
         docker @todos create --build openplc1 openplc2 nodered 2>$null | Out-Null
         docker @todos up -d --build editor 2>$null | Out-Null
         Write-Host ""
-        Write-Host "  Laboratorio en el navegador (3D + programar): http://localhost:8090/lab" -ForegroundColor Green
-        Write-Host "  Panel tecnico:                                http://localhost:8090"
+        Write-Host "  Laboratorio en el navegador (3D + programar): http://localhost:$puertoPanel/lab" -ForegroundColor Green
+        Write-Host "  Panel tecnico:                                http://localhost:$puertoPanel"
         Write-Host "  Tablero 3D solo:                              http://localhost:8091"
         Write-Host "  Para apagarlo todo:  .\lab.ps1 parar" -ForegroundColor Cyan
-        Start-Process "http://localhost:8090/lab"
+        Start-Process "http://localhost:$puertoPanel/lab"
     }
     "compartir" {
         # Abre el portal (8090), el 3D (8091), Odoo (8069) y el MES (8095) a OTRAS personas de tu red,
@@ -209,15 +237,15 @@ switch ($accion) {
         if ($LASTEXITCODE -ne 0) { Write-Host "No se pudo publicar el portal." -ForegroundColor Red; exit 1 }
         if ($l11arriba) { docker compose -p l11 -f $l11 -f $ov11 up -d odoo mes }
         try {
-            New-NetFirewallRule -DisplayName "Banco DEET compartir" -Direction Inbound -Protocol TCP -LocalPort 8090,8091,8069,8095 -Action Allow -Profile Private,Domain -ErrorAction Stop | Out-Null
+            New-NetFirewallRule -DisplayName "Banco DEET compartir" -Direction Inbound -Protocol TCP -LocalPort $puertoPanel,8091,8069,8095 -Action Allow -Profile Private,Domain -ErrorAction Stop | Out-Null
         } catch {
             Write-Host "Aviso: no pude abrir el firewall (necesita PowerShell como administrador). Si la otra persona no conecta, ejecuta como administrador:" -ForegroundColor Yellow
-            Write-Host "  New-NetFirewallRule -DisplayName 'Banco DEET compartir' -Direction Inbound -Protocol TCP -LocalPort 8090,8091,8069,8095 -Action Allow -Profile Private,Domain"
+            Write-Host "  New-NetFirewallRule -DisplayName 'Banco DEET compartir' -Direction Inbound -Protocol TCP -LocalPort $puertoPanel,8091,8069,8095 -Action Allow -Profile Private,Domain"
         }
         $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } | Select-Object -First 1).IPv4Address.IPAddress
         Write-Host ""
         Write-Host "  Pasa esta direccion a quien va a probar (misma red):" -ForegroundColor Green
-        Write-Host "    Portal:  http://${ip}:8090/lab"
+        Write-Host "    Portal:  http://${ip}:$puertoPanel/lab"
         if ($l11arriba) { Write-Host "    MES:     http://${ip}:8095     Odoo: http://${ip}:8069  (admin / admin)" }
         Write-Host "  Cerrar al terminar:  .\lab.ps1 compartir parar" -ForegroundColor Cyan
     }
@@ -236,7 +264,7 @@ switch ($accion) {
         docker @compose up -d puerta 2>$null | Out-Null
         Write-Host ""
         Write-Host "  Tablero 3D en ventana nativa (GPU dedicada, Vulkan). Cierra la ventana para salir." -ForegroundColor Green
-        Write-Host "  El resto sigue en el navegador:  portal http://localhost:8090/lab  ·  MES :8095  ·  FUXA :1891  ·  Odoo :8069" -ForegroundColor Cyan
+        Write-Host "  El resto sigue en el navegador:  portal http://localhost:$puertoPanel/lab  ·  MES :8095  ·  FUXA :1891  ·  Odoo :8069" -ForegroundColor Cyan
         # --rendering-method forward_plus: el proyecto trae "mobile" por defecto (pensado para
         # el Quest); en un PC con GPU dedicada Forward+ (Vulkan) va mas fino. --rendering-driver
         # vulkan por si el equipo arrancara en otro. Si el PC no soporta Vulkan, quita estos dos.
@@ -342,7 +370,7 @@ switch ($accion) {
         }
         docker @todos up -d --build openplc1 openplc2 editor
         Write-Host ""
-        Write-Host "  Editor grafico (escalera/bloques) en el navegador: http://localhost:6080  - o desde el panel http://localhost:8090" -ForegroundColor Green
+        Write-Host "  Editor grafico (escalera/bloques) en el navegador: http://localhost:6080  - o desde el panel http://localhost:$puertoPanel" -ForegroundColor Green
         Write-Host "  OpenPLC tablero 1: http://localhost:8081   tablero 2: http://localhost:8082  (openplc / openplc)"
         Write-Host "  E/S = el Controllino de cada tablero por Modbus TCP: enchufalo al switch en las gafas y deja su HMI en ESCLAVO."
         Write-Host "  Mapa de E/S y ejemplo: tablero\openplc\LEEME.md.  Para pararlo: .\lab.ps1 openplc parar" -ForegroundColor Cyan

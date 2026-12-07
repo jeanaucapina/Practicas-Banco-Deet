@@ -859,6 +859,8 @@ def montar_practica(pid: str, pila: bool = True):
         return False, "Práctica desconocida"
     m = p.get("montaje", {})
     bajadas_otras = _bajar_otras_pilas(pid)
+    # Antes de devolver los PLC a fabrica: si no, la pasarela les reinyecta el cursor viejo en cuanto informan ai=0
+    a_pasarela({"t": "olvidar_analogicas"})
     reiniciados = _todo_a_fabrica()
     if m.get("limpiar"):
         a_pasarela({"t": "limpiar"})
@@ -1650,6 +1652,15 @@ class Atender(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             with open(os.path.join(AQUI, "index.html"), "rb") as f:
                 return self._texto(f.read(), "text/html; charset=utf-8")
+        if u.path == "/api/identidad":                  # el dashboard de Laboratorios Virtuales reconoce asi ESTE portal (y no otro servicio en el mismo puerto); solo una constante
+            b = b'{"portal":"tablero-deet"}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if u.path == "/deet.css":                       # linea grafica DEET compartida por las paginas del portal
             with open(os.path.join(AQUI, "deet.css"), "rb") as f:
                 return self._texto(f.read(), "text/css; charset=utf-8")

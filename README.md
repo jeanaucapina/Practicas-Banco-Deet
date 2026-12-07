@@ -105,7 +105,7 @@ Se abre **http://localhost:8090/lab**. La primera vez tarda entre 10 y 30 minuto
 
 ![El tablero 3D](docs/readme/tablero3d.png)
 
-**Controles del 3D:** `W A S D` moverte · `Q E` bajar/subir · clic derecho girar (con un cable cogido, lo suelta) · rueda zoom · `1 2 0` vistas · `F1` muestra los pasos de la práctica · `Shift`+clic deja un pulsador enclavado.
+**Controles del 3D:** `W A S D` moverte · `Q E` bajar/subir · clic derecho girar (también con un cable cogido) · rueda zoom · `Esc` cancela el cable · `Ctrl`+`Z` deshace la última conexión · `1 2 0` vistas · `F1` muestra los pasos de la práctica · `Shift`+clic deja un pulsador enclavado.
 
 ## Puertos que usa en tu PC
 

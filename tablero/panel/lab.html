@@ -43,6 +43,13 @@
   .ayuda3d { font-size: 12px; color: #dde5ee; background: rgba(8,12,18,.72); padding: 4px 9px; border-radius: 6px; max-width: 100%; }
   .vistas { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
   .vistas .q { display: none; }
+  .vistas .pots { display: inline-flex; gap: 8px; align-items: center; font-size: 12px; color: #dde5ee; background: rgba(8,12,18,.72); padding: 2px 8px; border-radius: 8px; }
+  .vistas .pots input { width: 52px; font: inherit; font-size: 13px; padding: 3px 4px; border-radius: 6px; border: 1px solid var(--borde); background: var(--tarjeta); color: var(--texto); }
+  .vistas .pots .mini { padding: 2px 8px; }
+  #b-preparar small { display: block; font-size: 11px; font-weight: 400; opacity: .85; }
+  .editor .espera { display: none; position: absolute; inset: 40px 0 0 0; z-index: 1; background: #0b0f14; color: #e6edf5; align-items: center; justify-content: center;
+                    flex-direction: column; gap: 6px; text-align: center; padding: 20px; }
+  .editor .espera.visible { display: flex; }
   @media (max-width: 700px) {
     .ayuda3d { display: none; } .ayuda3d.abierta { display: block; }
     .vistas .q { display: inline-block; }
@@ -141,7 +148,7 @@
   <span class="chip" id="c-3d" tabindex="0" title="Tablero 3D: el servidor web de la escena (puerto 8091). Si está rojo, exporta y sirve con .\lab.ps1 web."><span class="punto" id="p-3d"></span><span id="t-3d">tablero 3D</span></span>
   <span class="espacio"></span>
   <button id="b-docente" class="oculto" onclick="docente()" title="Ver y subir las soluciones de las prácticas">Modo docente</button>
-  <a href="/">Panel técnico</a>
+  <a href="/" target="_blank" rel="noopener" title="Se abre en otra pestaña: el tablero 3D y tu cableado no se tocan">Panel técnico ↗</a>
 </header>
 
 <main>
@@ -153,12 +160,18 @@
       <small id="aviso3d-s">Sirve en el puerto 8091 (<code>tablero/run/web</code>). En Linux: exporta el preset «Web Tablero» a <code>tablero/run/web</code> y ejecuta <code>docker compose --profile pasarela up -d web</code>. Esta página lo reintenta sola.</small>
     </div>
     <div class="abajo3d">
-      <div class="ayuda3d" id="ayuda3d">W A S D moverte · Q E bajar/subir · clic derecho girar (con un cable cogido, lo suelta) · rueda zoom · 1 2 0 vistas · F1 pasos</div>
+      <div class="ayuda3d" id="ayuda3d">W A S D moverte · Q E bajar/subir · clic derecho girar (también con un cable cogido) · rueda zoom · Esc cancela el cable · Ctrl+Z deshace · 1 2 0 vistas · F1 pasos</div>
       <div class="vistas">
         <button onclick="vista('')">Vista general</button>
         <button onclick="vista('t1')">Tablero 1</button>
         <button onclick="vista('t2')">Tablero 2</button>
         <button onclick="guia()" title="Mostrar/ocultar los pasos (F1)">Pasos (F1)</button>
+        <button onclick="montaje('guardar')" title="Guarda los cables, los hilos de los módulos, los potenciómetros y la antena tal como están">Guardar montaje</button>
+        <button onclick="montaje('restaurar')" title="Vuelve a poner lo último que guardaste (o la copia automática antes de Preparar / Tutorial / Quitar cables)">Restaurar montaje</button>
+        <span class="pots" title="Potenciómetro de cada tablero, en %: escribe el valor exacto o ajusta de 1 en 1 (en el 3D también se arrastra)">POT
+          <span>T1 <button class="mini" onclick="potDelta(1,-1)" aria-label="Potenciómetro T1 menos 1 por ciento">−</button><input type="number" id="pot-1" min="0" max="100" step="1" value="0" onchange="potEnviar(1, this.value)" aria-label="Potenciómetro T1 en por ciento"><button class="mini" onclick="potDelta(1,1)" aria-label="Potenciómetro T1 más 1 por ciento">+</button></span>
+          <span>T2 <button class="mini" onclick="potDelta(2,-1)" aria-label="Potenciómetro T2 menos 1 por ciento">−</button><input type="number" id="pot-2" min="0" max="100" step="1" value="0" onchange="potEnviar(2, this.value)" aria-label="Potenciómetro T2 en por ciento"><button class="mini" onclick="potDelta(2,1)" aria-label="Potenciómetro T2 más 1 por ciento">+</button></span>
+        </span>
         <button class="q" onclick="$('ayuda3d').classList.toggle('abierta')" aria-label="Mostrar los controles del teclado y ratón" title="Controles">?</button>
       </div>
     </div>
@@ -169,6 +182,7 @@
         <span id="editor-info">Dibuja, guarda y pulsa la flecha naranja ↓ <b>Generate program for OpenPLC Runtime</b>: se carga solo.</span>
       </div>
       <iframe id="feditor" title="Editor de escalera"></iframe>
+      <div class="espera" id="nr-espera" role="status"><b id="nr-espera-t">Node-RED está arrancando…</b><span id="nr-espera-s" class="etq"></span></div>
     </div>
   </section>
 
@@ -297,7 +311,8 @@ let enEditor = false;
 
 // El tablero 3D lo sirve otro contenedor (8091). Se sondea antes de cargarlo: un iframe que no conecta
 // también dispara «load» (página de error del navegador) y el área quedaba negra con el punto verde.
-const URL3D = "http://" + host + ":8091/";
+// Si el portal llega por HTTPS (pasarela de Labs.exe, puerto N), el 3D llega por HTTPS en N+1 (8443 -> 8444): Godot web exige contexto seguro.
+const URL3D = location.protocol === "https:" ? "https://" + host + ":" + ((parseInt(location.port, 10) || 443) + 1) + "/" : "http://" + host + ":8091/";
 let listo3d = false, cargando3d = false, temporizador3d = null;
 function estado3d(cls, texto, aviso, titulo) {
   $("p-3d").className = "punto " + cls;
@@ -345,16 +360,68 @@ window.addEventListener("message", ev => {
   const d = ev.data;
   if (d && d.t === "guia") guia();
   if (d && d.t === "equipo" && EQUIPOS.some(e => e.id === d.id)) elegir(d.id);
-  if (d && d.t === "listo") { listo3d = true; clearTimeout(temporizador3d); estado3d("ok", "tablero 3D", false); }
+  if (d && d.t === "listo") { listo3d = true; clearTimeout(temporizador3d); estado3d("ok", "tablero 3D", false); setTimeout(pedirMontaje, 2500); }
+  if (d && d.t === "montaje_info") {           // lo que hay montado en el 3D (cables, antena, potenciómetros)
+    montajeInfo = d.info; pintarPrep(); pintarPots();
+    const rs = esperasMontaje; esperasMontaje = []; rs.forEach(r => r());       // todas las peticiones pendientes
+  }
   if (d && d.t === "listo" && practica) $("f3d").contentWindow.postMessage({t: "marcar", ids: practica.marcar || [], guia: practica.guia || []}, "*");
   if (d && d.t === "listo") {      // los hilos de los modulos son solo del 3D: se reponen tras recargar la pagina
     try {
+      // Solo si el 3D no restauro ya su ranura «vivo» (es quien manda: si no, las dos reposiciones compiten) y
+      // sin caducar (localStorage lo comparten los grupos del mismo navegador).
       const g = JSON.parse(localStorage.getItem("cab_modulos") || "null");
-      if (g && g.pares) setTimeout(() => $("f3d").contentWindow.postMessage({t: "cablear_modulos", pares: g.pares}, "*"), 1500);
+      if (g && g.pares && g.t && Date.now() - g.t < 12 * 3600 * 1000) setTimeout(async () => {
+        await pedirMontaje();
+        if (montajeInfo && montajeInfo.vivo) return;
+        $("f3d").contentWindow.postMessage({t: "cablear_modulos", pares: g.pares}, "*");
+      }, 2000);
     } catch (_) {}
   }
 });
 function vista(q) { $("f3d").contentWindow.postMessage({t: "vista", equipo: q}, "*"); }
+
+// ── Montaje del alumno (informe del banco: I2, I3, O2, R5, R6) ─────────────────────────────
+// El 3D guarda el montaje (cables, hilos de módulos, potenciómetros, antena); aquí se avisa antes de
+// retirarlo y se ofrecen Guardar / Restaurar y el valor exacto de los potenciómetros.
+let montajeInfo = null, esperasMontaje = [];          // lista: dos peticiones a la vez no se pisan
+function pedirMontaje() {
+  return new Promise(res => {
+    esperasMontaje.push(res);
+    try { $("f3d").contentWindow.postMessage({t: "montaje_info"}, "*"); } catch (_) {}
+    setTimeout(() => { const i = esperasMontaje.indexOf(res); if (i >= 0) { esperasMontaje.splice(i, 1); res(); } }, 600);
+  });
+}
+setInterval(() => { if (listo3d) pedirMontaje(); }, 2000);
+function montaje(accion) { try { $("f3d").contentWindow.postMessage({t: "montaje_" + accion}, "*"); } catch (_) {} }
+function textoPerdida() {
+  const i = montajeInfo; if (!i) return "";
+  let t = i.cables + (i.cables === 1 ? " cable" : " cables");
+  if (i.modulos > 0) t += " (" + i.modulos + " de módulos)";
+  if (i.antenas && i.antenas.length) t += " y la antena de " + i.antenas.join(", ");
+  return t;
+}
+// «Preparar» solo retira los cables de RED (los hilos de los módulos y la antena son del 3D y no se tocan).
+function cablesRed() { return montajeInfo ? Math.max(0, montajeInfo.cables - (montajeInfo.modulos || 0)) : 0; }
+function textoPrep() { const n = cablesRed(); return n + (n === 1 ? " cable de red" : " cables de red"); }
+function hayMontaje() { return !!(montajeInfo && (montajeInfo.cables > 0 || (montajeInfo.antenas && montajeInfo.antenas.length))); }
+function pintarPrep() {
+  const s = $("prep-detalle"); if (!s) return;
+  s.textContent = cablesRed() > 0 ? "retira " + textoPrep() + " y deja los PLC de fábrica" : "deja los PLC de fábrica";
+}
+function pintarPots() {
+  if (!montajeInfo || !montajeInfo.pots) return;
+  for (const n of [1, 2]) {
+    const inp = $("pot-" + n), v = montajeInfo.pots["t" + n + "."];
+    if (inp && v !== undefined && document.activeElement !== inp) inp.value = Math.round(v * 100);
+  }
+}
+function potEnviar(n, v) {
+  v = Math.max(0, Math.min(100, Math.round(+v || 0)));
+  $("pot-" + n).value = v;
+  try { $("f3d").contentWindow.postMessage({t: "pot", pref: "t" + n + ".", valor: v}, "*"); } catch (_) {}
+}
+function potDelta(n, d) { potEnviar(n, (+$("pot-" + n).value || 0) + d); }
 
 // ── Estado ──────────────────────────────────────────────────────────────
 function quienManda(e) {
@@ -469,8 +536,9 @@ async function programarEscalera() {
   $("editor-info").innerHTML = "Dibuja, guarda y pulsa la flecha naranja ↓ <b>Generate program for OpenPLC Runtime</b>: se carga solo en el " + e.nombre + ".";
   abrirEditor();
 }
-function abrirEditor(url) {
+function abrirEditor(url, desdeNodered) {
   // El editor tarda unos segundos en estar listo tras encenderlo.
+  if (!desdeNodered) { clearInterval(temporizadorNR); nrToken++; $("nr-espera").classList.remove("visible"); }   // otro editor: se deja de sondear Node-RED
   url = url || "http://" + host + ":6080/vnc.html?autoconnect=1&resize=remote&reconnect=1";
   if ($("feditor").getAttribute("src") !== url) $("feditor").src = url;
   $("editor").classList.add("abierto"); enEditor = true;
@@ -490,7 +558,35 @@ async function nodered(ruta) {
   // El nuestro va en el 1890; con ot-lab arriba el panel dice que se usa el suyo (1880).
   const puerto = d.puerto || 1890;
   if (d.salida) $("editor-info").innerHTML += " · " + esc(d.salida);
-  setTimeout(() => abrirEditor("http://" + host + ":" + puerto + "/" + ruta), d.puerto ? 300 : 3000);
+  abrirNodered("http://" + host + ":" + puerto + "/" + ruta);
+}
+// I7: Node-RED tarda unos segundos en arrancar. En vez de enseñar «localhost no envió ningún dato», se
+// comprueba que responde y se reintenta cada 2 s con un aviso.
+var temporizadorNR = null, nrToken = 0;       // var: abrirEditor (arriba) los usa antes de esta línea
+const NR_INTENTOS_MAX = 90;                  // 3 min a 2 s: despues se deja de sondear
+function abrirNodered(url) {
+  abrirEditor("about:blank", true);
+  $("nr-espera").classList.add("visible");
+  clearInterval(temporizadorNR);
+  const miToken = ++nrToken;
+  let intentos = 0;
+  const probar = async () => {
+    if (miToken !== nrToken) return;           // el usuario abrio otro editor o cerro este
+    intentos++;
+    try {
+      const c = new AbortController(); const t = setTimeout(() => c.abort(), 3000);
+      await fetch(url, {mode: "no-cors", cache: "no-store", signal: c.signal}); clearTimeout(t);
+      if (miToken !== nrToken) return;
+      clearInterval(temporizadorNR); $("nr-espera").classList.remove("visible"); $("feditor").src = url;
+    } catch (_) {
+      if (miToken !== nrToken) return;
+      if (intentos >= NR_INTENTOS_MAX) clearInterval(temporizadorNR);
+      $("nr-espera-t").textContent = "Node-RED está arrancando…";
+      $("nr-espera-s").textContent = intentos <= 45 ? "Se reintenta solo cada 2 s (" + intentos * 2 + " s). La primera vez puede tardar un minuto."
+        : "Sigue sin responder: revisa que el contenedor tab-nodered esté en marcha (.\\lab.ps1 estado).";
+    }
+  };
+  probar(); temporizadorNR = setInterval(probar, 2000);
 }
 async function escritorioPC() {
   await fetch("/api/openplc?accion=start&que=editor", {method: "POST"});
@@ -502,7 +598,7 @@ async function terminalPC() {
   $("editor-info").innerHTML = "Terminal del PC del banco: <code>alumno@pc-banco</code>.";
   setTimeout(() => abrirEditor("http://" + host + ":7681/"), 1500);
 }
-function cerrarEditor() { $("editor").classList.remove("abierto"); enEditor = false; }
+function cerrarEditor() { $("editor").classList.remove("abierto"); enEditor = false; clearInterval(temporizadorNR); nrToken++; $("nr-espera").classList.remove("visible"); }
 
 // ── Monitor serie ───────────────────────────────────────────────────────
 async function alternarWifi() {
@@ -599,7 +695,7 @@ async function elegirPractica(id) {
   if (mi !== tokenPrac) return;
   practica = nueva;
   html += '<details open><summary class="nota">Enunciado</summary><div class="md">' + md(practica.enunciado_texto || "") + "</div></details>" +
-    '<div class="pie"><button class="prim" onclick="prepararPractica()">Preparar el tablero</button>' +
+    '<div class="pie"><button class="prim" id="b-preparar" onclick="prepararPractica()" title="Pone el montaje de partida de la práctica y los PLC de fábrica. Antes guarda una copia de tu montaje: «Restaurar montaje» la recupera.">Preparar el tablero<small id="prep-detalle"></small></button>' +
     (practica.plantilla_texto ? '<button onclick="bajarPlantilla()">Descargar plantilla</button>' : "") +
     '<button class="prim" id="b-comprobar" onclick="comprobar()">Comprobar mi solución</button></div>' +
     '<div class="nota" id="espacio-prac"></div>' +
@@ -664,7 +760,7 @@ async function refrescarLora() {
   if ((dm.modulos || []).length && loraModulosEnviados !== mj) {          // los hilos de los módulos son solo del 3D
     loraModulosEnviados = mj;
     $("f3d").contentWindow.postMessage({t: "cablear_modulos", pares: dm.modulos}, "*");
-    try { localStorage.setItem("cab_modulos", JSON.stringify({id: "L10", pares: dm.modulos})); } catch (_) {}
+    try { localStorage.setItem("cab_modulos", JSON.stringify({id: "L10", t: Date.now(), pares: dm.modulos})); } catch (_) {}
   }
   const e = d.esperado, dentro = document.activeElement;
   [["a0", 0, e.a0, e.temperatura, "°C"], ["a1", 1, e.a1, e.nivel, "%"]].forEach(([k, i, v, x, u]) => {
@@ -751,7 +847,7 @@ function ejemplos() { document.getElementById("t-serie").scrollIntoView({behavio
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 async function demostracion() {
   const msg = s => { $("demo-res").innerHTML = s; };
-  msg("1/4 Preparando el tablero…"); await prepararPractica(); await dormir(3000);
+  msg("1/4 Preparando el tablero…"); await prepararPractica(true); await dormir(3000);
   msg("2/4 Cableando la solución…"); await cablearSolucion(); await dormir(1000);
   msg("3/4 Cargando el programa en el PLC…"); await subirSolucion(); await dormir(1500);
   if (!practica.demo_mes) { msg("Listo."); return; }
@@ -773,7 +869,7 @@ async function cablearSolucion() {
   const r = await (await fetch("/api/cablear_solucion?id=" + practica.id, {method: "POST"})).json();
   if (r.ok && (r.modulos || []).length) {
     $("f3d").contentWindow.postMessage({t: "cablear_modulos", pares: r.modulos}, "*");
-    try { localStorage.setItem("cab_modulos", JSON.stringify({id: practica.id, pares: r.modulos})); } catch (_) {}
+    try { localStorage.setItem("cab_modulos", JSON.stringify({id: practica.id, t: Date.now(), pares: r.modulos})); } catch (_) {}
   }
   $("cab-res").textContent = r.salida || "";
 }
@@ -815,10 +911,18 @@ async function docente() {
   location.reload();
 }
 estadoDocente();
-async function prepararPractica() {
+async function prepararPractica(sinConfirmar) {
   if (!practica) return;
+  if (!sinConfirmar) {
+    await pedirMontaje();
+    if (cablesRed() > 0 && !confirm("«Preparar el tablero» retirará " + textoPrep() + " (los hilos de los módulos y la antena se quedan) y devolverá los PLC a su programa de fábrica.\n\n" +
+        "Se guarda una copia de tu montaje: el botón «Restaurar montaje» la recupera.\n\n¿Continuar?")) return;
+  }
+  montaje("auto");                                  // copia de seguridad en el 3D antes de retirar nada
+  await dormir(200);
   $("resultado").innerHTML = '<div class="etq">Preparando el tablero (cables, OpenPLC apagado)…</div>';
   try { localStorage.removeItem("cab_modulos"); } catch (_) {}
+  montaje("olvidar_vivo");                          // y la ranura «vivo» del 3D: no debe resucitar hilos de otra práctica
   const r = await (await fetch("/api/practica_montar?id=" + practica.id, {method: "POST"})).json();
   $("resultado").innerHTML = '<div class="ok">' + esc(r.salida) + "</div>";
   $("f3d").contentWindow.postMessage({t: "marcar", ids: practica.marcar || [], guia: practica.guia || []}, "*");

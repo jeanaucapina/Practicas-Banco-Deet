@@ -17,7 +17,7 @@ Esclavo Modbus RTU en el **Controllino** (dirección 1, 19 200 8N1, mapa de ocho
   - ≈ 60 Ω con las dos, ≈ 120 Ω si falta una, ≈ 40 Ω con tres.
   - Entre A o B y GND: decenas de kΩ (solo los transceptores).
   - La tensión de reposo V_AB: con la polarización de 560 Ω (A a 5V, B a GND), positiva y estable; sin ella, ~0.
-- **Potenciómetro en A0** (Tabla L6.6): el módulo *potenciómetro* con su rojo a **+24V** y su negro a **0V** de la bornera del carril, y el amarillo (cursor) a la banana **A0** de la bandeja (con el hilo en la mano, haz clic en la banana). A0 lee 0–1023 de 0 a 24 V. Sin hilo, el clic en la banana pone el puente a 24 V (1023).
+- **Potenciómetro en A0** (Tabla L6.6): el módulo *potenciómetro* con su hilo marrón a **+24V** y su azul a **0V** de la bornera del carril, y el negro (señal, cursor) a la banana **A0** de la bandeja (con el hilo en la mano, haz clic en la banana). A0 lee 0–1023 de 0 a 24 V. Sin hilo, el clic en la banana pone el puente a 24 V (1023).
 
 ## Partes II y III · Esclavo y maestro
 

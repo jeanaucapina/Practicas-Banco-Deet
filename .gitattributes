@@ -1,0 +1,10 @@
+# Finales de linea: lo que corre en contenedores Linux debe llegar con LF aunque se clone en Windows
+# (con core.autocrlf=true un .sh con CRLF no arrancaba: 001-chirpstack_extensions.sh).
+# No se copian las lineas export-ignore del .gitattributes del docente: el paquete ya sale filtrado.
+*.sh text eol=lf
+*.cmd text eol=crlf
+tablero/**/*.sh text eol=lf
+tablero/**/*.py text eol=lf
+tablero/**/*.ino text eol=lf
+tablero/**/Dockerfile* text eol=lf
+tablero/**/*.yml text eol=lf

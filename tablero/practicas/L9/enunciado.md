@@ -5,7 +5,7 @@ La ruta completa del dato: el **ESP32 PLC 14 por WiFi** (192.168.1.10, servidor 
 ## Montaje (Tabla L9.4)
 
 - **Preparar el tablero** enchufa el PC al switch, el USB del PC al ESP32 y **enciende la radio del ESP32** (la antena ya está enroscada). El punto de acceso del laboratorio está en el mismo segmento 192.168.1.0/24.
-- Potenciómetro: módulo *potenciómetro* del 3D, hilo amarillo al borne **I0.7** del bloque MÓDULOS.
+- Potenciómetro: módulo *potenciómetro* del 3D, hilo negro (señal) al borne **I0.7** del bloque MÓDULOS.
 - El foco de 24 V es **Q0.1**: míralo en los LED del frente del ESP32 o en el portal.
 - **Posición A / B** (Paso 5): el selector junto al botón WiFi del equipo, en el portal, mueve el banco respecto al AP. Lee `/estado` cinco veces en cada una y anota la mediana: el RSSI fluctúa como el real.
 

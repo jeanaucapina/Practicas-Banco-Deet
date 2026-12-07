@@ -94,6 +94,7 @@ with sync_playwright() as p:
     pag.select_option("#prac", "L1")
     pag.wait_for_selector("#prac-info .md", timeout=15000)
     paso("la práctica L1 muestra su enunciado", "máquina de estados" in pag.locator("#prac-info .md").inner_text().lower())
+    pag.once("dialog", lambda d: d.accept())      # si el 3D tiene cables, «Preparar» pide confirmar (informe Caceres, O2)
     pag.click("button:has-text('Preparar el tablero')")
     try:
         pag.wait_for_selector("#resultado .ok", timeout=40000)

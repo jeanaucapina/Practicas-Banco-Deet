@@ -27,6 +27,6 @@ Bus RS-485 entre el **Controllino** (maestro, `Serial3` con `Controllino_RS485Tx
 
 - Parte II: la **plantilla** es el maestro de eco (Listado L3.1); el esclavo de eco es el ejemplo `esp32plc_eco_485` (L3.2).
 - Partes III y IV: los ejemplos `esp32plc_trama_esclavo` y `controllino_trama_maestro` son una solución de referencia; compárala con la tuya.
-- La entrada I0.7 del ESP32 la mueve el módulo *potenciómetro* del 3D (hilo amarillo al borne I0.7 del bloque MÓDULOS).
+- La entrada I0.7 del ESP32 la mueve el módulo *potenciómetro* del 3D (hilo negro (señal) al borne I0.7 del bloque MÓDULOS).
 
 > **Comprobar mi solución** necesita el sondeador de la Parte IV en el Controllino y tu esclavo en el ESP32. Mira que llegue A0 con su tiempo de ida y vuelta y que el valor sea el de I0.7. Después apaga el esclavo con su interruptor: deben salir los tres reintentos y «esclavo ausente». Al volver a encenderlo, el sondeo se tiene que recuperar solo.

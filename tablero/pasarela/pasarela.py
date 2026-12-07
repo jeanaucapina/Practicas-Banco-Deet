@@ -42,6 +42,7 @@ import tty
 from collections import deque
 
 import tramas
+from sesion_aula import SesionAula
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
@@ -137,6 +138,8 @@ class Pasarela:
         self.pausado = {}           # nombre -> True si el contenedor esta en pausa
         self.puertos_sw = {}        # "switch.pN" -> {"link", "tx", "rx"}
         self.epc_estado = {}        # nom -> EPC cableado a X1 (guia L2), para reenviarlo tras un reinicio
+        self.analogicas = {}        # nom -> {i: cuentas} ultimo valor mandado a cada entrada analogica (potenciometros)
+        self._analogica_t = {}      # (nom, i) -> hora del ultimo reenvio (para no inundar al equipo)
         # HMI STONE de cada tablero tal como la diseño y programa el alumno (guia L2). La
         # pantalla vive en el panel; aqui solo se reenvia: panel -> 3D (lo que se ve) y
         # 3D -> panel (los toques, numerados para que el panel no los repita).
@@ -152,6 +155,9 @@ class Pasarela:
         self._socks485 = {}         # puerto UDP del segmento -> socket
         self.tramas = deque(maxlen=60)
         self._n_trama = 0
+        self._operaciones = asyncio.Lock()
+        self._momentaneas = set()
+        self.aula = SesionAula(docker, self._puede_reanudar_aula)
         self._cargar()
 
     def evento(self, txt):
@@ -214,7 +220,8 @@ class Pasarela:
         # Energia: sin corriente, el contenedor se congela (docker pause). Deja
         # de responder de verdad, como un PLC apagado.
         for nom, eq in EQUIPOS.items():
-            quiere = not self.encendido(nom)
+            quiere = (self.aula.suspendido or not self.encendido(nom) or
+                      eq["contenedor"] in self.aula.pausados_ajenos)
             if self.pausado.get(nom) is not None and quiere != self.pausado[nom]:
                 rc, out = await asyncio.to_thread(docker, "unpause" if not quiere else "pause",
                                                   eq["contenedor"])
@@ -569,6 +576,47 @@ class Pasarela:
             if self.cable.get(nom):
                 self.orden(nom, {"cmd": "carga", "nivel": nivel})
 
+    # ── Entradas analogicas: el cursor del potenciometro no desaparece al reiniciar ──
+    # En un equipo real la tension del cursor esta presente siempre. Al cargar un .ino el
+    # contenedor se recrea y sus entradas vuelven a 0 hasta que se mueva la perilla: se
+    # recuerda lo ultimo que se mando a cada entrada y se repone en cuanto el equipo informa 0.
+    def recordar_analogica(self, nom, o):
+        c = o.get("cmd")
+        if nom not in EQUIPOS:
+            return
+        if c == "analogica" and isinstance(o.get("i"), int):
+            try:
+                v = int(o["v"])
+            except (KeyError, TypeError, ValueError):
+                return
+            if v <= 0:
+                # 0 = cursor a cero o hilo desenchufado (el 3D lo manda al desconectar): se olvida la entrada
+                self.analogicas.get(nom, {}).pop(o["i"], None)
+            else:
+                self.analogicas.setdefault(nom, {})[o["i"]] = v
+        elif c == "entrada" and isinstance(o.get("i"), int):
+            # una entrada digital sobre un pin analogico lo pone a 0/maximo: ya no manda el cursor
+            mem = self.analogicas.get(nom, {})
+            mem.pop(o["i"], None)
+            if "esp32plc" in nom:           # solo el ESP32 PLC: I0.4..I0.7 son AI0..AI3 (el Controllino no)
+                mem.pop(o["i"] - 4, None)
+
+    def reponer_analogicas(self, nom, d, ahora_s=None):
+        """Con el estado `d` que acaba de informar `nom`: reenvia las analogicas que volvieron a 0.
+        Devuelve la lista de indices repuestos (para las pruebas)."""
+        mem = self.analogicas.get(nom)
+        ai = d.get("ai")
+        if not mem or not isinstance(ai, list):
+            return []
+        t = time.time() if ahora_s is None else ahora_s
+        repuestas = []
+        for i, v in list(mem.items()):
+            if v > 0 and 0 <= i < len(ai) and ai[i] == 0 and t - self._analogica_t.get((nom, i), -9.0) >= 1.0:
+                self._analogica_t[(nom, i)] = t
+                self.orden(nom, {"cmd": "analogica", "i": i, "v": v})
+                repuestas.append(i)
+        return repuestas
+
     def orden(self, nom, d):
         eq = EQUIPOS.get(nom)
         if eq:
@@ -607,6 +655,8 @@ class Pasarela:
                 epc = self.pas.epc_estado.get(nom)
                 if epc and not (d.get("epc") or {}).get("conectado"):
                     self.pas.orden(nom, {"cmd": "epc", "conectado": True})
+                # Reinicio (subir un .ino): las entradas analogicas vuelven a 0; se repone el cursor.
+                self.pas.reponer_analogicas(nom, d)
                 # Cambio de baudios o formato (Serial3.begin...): todos lo saben.
                 self.pas._repartir_lineas()
 
@@ -758,6 +808,7 @@ class Pasarela:
         vivos = {n: time.time() - self.visto.get(n, 0) < 2.0 for n in EQUIPOS}
         return {
             "t": "estado",
+            "aula": self.aula.foto(),
             "equipos": {n: {**self.equipos.get(n, {}), "encendido": vivos[n],
                             "lan": bool(self.lan.get(n)) and bool(self.cable.get(n)),
                             "wifi": bool(self.lan.get(n)) and self._wifi_on(n),
@@ -781,7 +832,53 @@ class Pasarela:
                          if (w.get_extra_info("peername") or ("",))[0] != PANEL_IP),
         }
 
+    def _puede_reanudar_aula(self, contenedor):
+        for nombre, equipo in EQUIPOS.items():
+            if equipo["contenedor"] == contenedor:
+                return self.encendido(nombre)
+        return True
+
+    def _soltar_momentaneas_aula(self):
+        # Solo pulsadores identificados por el rig; conservar interruptores/E/S
+        # enclavadas y el programa del alumno. La lógica sigue en contenedores.
+        for nombre, indice in self._momentaneas:
+            self.orden(nombre, {"cmd": "entrada", "i": indice, "v": 0})
+        self._momentaneas.clear()
+
     async def mensaje(self, d, escritor):
+        async with self._operaciones:
+            if d.get("t") == "aula":
+                if d.get("accion") == "adquirir" and any(
+                        w is not escritor and w is not self.aula.propietario and
+                        (w.get_extra_info("peername") or ("",))[0] != PANEL_IP
+                        for w in self.clientes):
+                    respuesta = {"t": "aula_resultado", "id": d.get("id"), "ok": False,
+                                 "error": "Otro visor ya usa el banco", "aula": self.aula.foto()}
+                else:
+                    if (escritor is self.aula.propietario and d.get("sesion") == self.aula.sesion and
+                            d.get("accion") in ("pausar", "liberar", "reanudar")):
+                        self._soltar_momentaneas_aula()
+                    respuesta = await self.aula.solicitar(d, escritor)
+                    if d.get("accion") in ("pausar", "reanudar", "liberar"):
+                        await self._sincronizar(avisar=False)
+                escritor.write((json.dumps(respuesta) + "\n").encode())
+                return
+            if d.get("t") != "hmi":
+                if self.aula.propietario is not None:
+                    if (escritor is not self.aula.propietario or
+                            d.get("sesion") != self.aula.sesion or self.aula.suspendido):
+                        escritor.write((json.dumps({"t": "error", "id": d.get("id", ""),
+                            "txt": "Banco reservado o suspendido por el aula"}) + "\n").encode())
+                        return
+                elif self.aula.suspendido:
+                    # Una app independiente retoma el banco tras liberar la concesion.
+                    if not await self.aula.cambiar(False):
+                        escritor.write((json.dumps({"t": "error", "txt": self.aula.error}) + "\n").encode())
+                        return
+                    await self._sincronizar(avisar=False)
+            await self._mensaje(d, escritor)
+
+    async def _mensaje(self, d, escritor):
         t = d.get("t")
         if t == "cable":
             cid, a, b = str(d.get("id")), d.get("a"), d.get("b")
@@ -797,8 +894,13 @@ class Pasarela:
             if self.cables.pop(str(d.get("id")), None):
                 self.evento("cable %s retirado" % d.get("id"))
                 await self.aplicar()
+        elif t == "olvidar_analogicas":
+            # «Preparar»: los PLC vuelven a fabrica; que no se reinyecte el cursor de una practica anterior
+            self.analogicas.clear()
+            self._analogica_t.clear()
         elif t == "limpiar":
             self.cables.clear()
+            self.analogicas.clear()          # sin cables no hay potenciometro alimentando nada
             self.evento("tablero descableado")
             await self.aplicar()
         elif t == "wifi":
@@ -811,6 +913,10 @@ class Pasarela:
             clave = str(d.get("id", ""))
             if clave.split(".")[-1] in ENERGIA:
                 self.energia[clave] = bool(d.get("v"))
+                if d.get("v"):
+                    for nombre, equipo in EQUIPOS.items():
+                        if nombre == clave or clave == nombre.split(".")[0] + ".fuente":
+                            self.aula.pausados_ajenos.discard(equipo["contenedor"])
                 self.evento("interruptor %s %s" % (clave, "ON" if d.get("v") else "OFF"))
                 await self.aplicar()
         elif t == "hmi":
@@ -827,10 +933,18 @@ class Pasarela:
         elif t == "orden":
             nom = d.get("equipo")
             o = d.get("orden", {})
+            if (nom in EQUIPOS and d.get("momentanea") and o.get("cmd") == "entrada" and
+                    isinstance(o.get("i"), int) and 0 <= o["i"] < 64):
+                clave = (nom, o["i"])
+                if int(o.get("v", 0)) == 1:
+                    self._momentaneas.add(clave)
+                else:
+                    self._momentaneas.discard(clave)
             # El EPC (guia L2) lo cablea el 3D con una orden "epc"; la recordamos para
             # reenviarla si el equipo se reinicia (al subir un .ino), como hacemos con el bus.
             if o.get("cmd") == "epc" and nom in EQUIPOS:
                 self.epc_estado[nom] = bool(o.get("conectado"))
+            self.recordar_analogica(nom, o)
             self.orden(nom, o)
         elif t == "saturar":
             # Taller U6, Parte III: el atacante satura el segmento. Como en el banco virtual
@@ -875,6 +989,10 @@ class Pasarela:
                     self.evento("error atendiendo %r: %s: %s" % ((linea[:40]), type(e).__name__, e))
         except (ConnectionError, OSError):
             pass
+        async with self._operaciones:
+            if self.aula.propietario is escritor:
+                self._soltar_momentaneas_aula()
+            await self.aula.desconectar(escritor)
         self.clientes.discard(escritor)
         escritor.close()
         self.evento("gafas desconectadas (%s)" % quien[0] if que == "gafas" else "panel del PC desconectado")
@@ -944,7 +1062,11 @@ class Pasarela:
     async def _bucle_reconciliar(self):
         while True:
             await asyncio.sleep(3.0)
-            await self._sincronizar(avisar=False)
+            async with self._operaciones:
+                if self.aula.propietario is not None and time.monotonic() >= self.aula.vence:
+                    self._soltar_momentaneas_aula()
+                await self.aula.caducar()
+                await self._sincronizar(avisar=False)
 
     async def _vigilar(self, f):
         """Relanza un bucle de fondo si muere por una excepcion (antes moria en silencio y la

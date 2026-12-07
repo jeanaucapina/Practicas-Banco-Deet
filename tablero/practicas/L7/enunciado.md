@@ -5,7 +5,7 @@ Servidor Modbus TCP en el **ESP32 PLC 14** (192.168.1.10:502) con el mismo mapa 
 ## Montaje (Tabla L7.4)
 
 - **Preparar el tablero** deja puestos: ESP32 → puerto 1 del switch, PC → puerto 2, y el USB del PC al micro USB del ESP32 (sin él no se puede programar).
-- Potenciómetro: coge en el 3D el módulo *potenciómetro* y lleva su hilo amarillo (SEÑAL) al borne **I0.7** del bloque MÓDULOS; rojo a 5V y negro a GND.
+- Potenciómetro: coge en el 3D el módulo *potenciómetro* y lleva su hilo negro (SEÑAL) al borne **I0.7** del bloque MÓDULOS; marrón a 5V y azul a GND.
 - REL-A, REL-B, Q0.2 y Q0.3 se ven en los LED del frente del ESP32 y en el portal.
 
 ## Parte I · La red antes que Modbus

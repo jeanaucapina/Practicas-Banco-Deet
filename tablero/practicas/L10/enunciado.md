@@ -16,6 +16,9 @@ Qué es de verdad y qué se emula:
   - conecta el USB del PC a los dos PLC;
   - enchufa el RJ45 de la pasarela al puerto 4 del switch;
   - deja el nodo en P1.
+- **El bus RS-485 queda sin terminar.** Si mides entre A y B con el multímetro de la bandeja verás unos **12 kΩ** (bus sin terminar), no los 60 Ω de un bus bien terminado.
+  - Con las dos resistencias de 120 Ω de la bandeja (una entre A y B en cada extremo) mide unos 60 Ω.
+  - A 19 200 baudios, que son los de esta práctica, el banco funciona igual con o sin terminadores: solo introduce errores por falta de terminación desde 38 400 baudios, como pasaría en un tramo corto real.
 - **La antena NO viene puesta.** Atorníllala antes de cargar el programa: toca el conector SMA dorado **LORA**, arriba del ESP32, en el 3D.
   - Si el RN2903 emite sin antena, se daña. Sigue contestando, pero pierde unos 35 dB y solo llega a pocos metros.
   - El portal lo avisa. El botón *Cambiar el módulo RN2903 averiado* hace las veces del docente con un módulo nuevo.
@@ -24,6 +27,8 @@ Qué es de verdad y qué se emula:
   - **P1:** el cursor del potenciómetro del módulo va a **A0**, como en L6.
   - **P2:** va a **A1**. Usa el potenciómetro del tablero 2, cuyo hilo llega hasta el Controllino 1, o el puente de A1 (0 o 1023).
   - Las analógicas del Controllino del banco leen 0–24 V → 0–1023. Por eso el módulo va a 24 V, como en L6.
+  - **Ojo con la tensión.** En el ESP32 PLC los potenciómetros del módulo van a 5 V (entradas de 0–4095); en estas analógicas del Controllino, a 24 V. Si alimentas el módulo a 5 V, A0/A1 no pasan de ~213 cuentas (5/24 de 1023). Cada indicación es correcta para su equipo: no las mezcles.
+  - En planta la variable llegaría de un transmisor (4–20 mA o 0–10 V), no de un potenciómetro.
 - **DS3231.** Va en el kit del nodo. `RTClib` da la hora UTC del laboratorio con `rtc.now().unixtime()`.
 
 ## Servidor de red: ChirpStack en tu Docker
@@ -98,6 +103,7 @@ La captura en vivo de la red LAN muestra el backhaul:
 - **Listado L10.3** es la **plantilla**; la solución completa está en el ejemplo `esp32plc_lora_pasarela`.
 - `RS485.begin(19200, SERIAL_8N1)` funciona sin `#include`, porque el paquete de placas lo da. El ejemplo manda el primer ascendente nada más leer el PLC, sin esperar los 10 min.
 - La trama de la Fig. L10.4 ocupa **22 B de carga física**. En DR0 (SF10) son **370,7 ms**.
+- **DR0 admite 11 B de carga útil, y FOpts cuenta.** Los 9 B de la trama caben mientras no haya comandos MAC pendientes. Cuando el servidor manda uno, la respuesta del nodo viaja en el campo FOpts del siguiente ascendente; si esas respuestas MAC ocupan 3 B o más, los 9 B más FOpts superan los 11 B y el RN2903 contesta `invalid_data_len`. Repetir el envío no lo arregla: la respuesta MAC pendiente sigue ahí hasta que un ascendente salga bien o el nodo se vuelva a unir. Si te ocurre (p. ej. en el Reto con SF10), usa DR1 (SF9, 53 B) con `lora.setDR(1)` o vuelve a unirte (join).
 - `alarma_temp` cambia en el **siguiente** ascendente, no al mover P1: es clase A.
 
 ## Parte IV · Barrido de SF y de distancia

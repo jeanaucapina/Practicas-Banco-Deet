@@ -79,6 +79,17 @@ def verificar(pid):
     return None
 
 
+def esperar_usb(equipo, segundos=30):
+    """El montaje se confirma por estado de pasarela, no por una espera fija."""
+    hasta = time.monotonic() + segundos
+    while time.monotonic() < hasta:
+        d = http("/api/estado")
+        if (d.get("pasarela") or {}).get("equipos", {}).get(equipo, {}).get("usb"):
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def main():
     entrar_docente()
     filas = []
@@ -97,8 +108,18 @@ def main():
         equipos = p.get("solucion_equipos") or ([[p.get("equipo", ""), p["solucion_ejemplo"]]]
                                                  if p.get("solucion_ejemplo") else [])
         if equipos and pid in AUTORRESUELVE:
+            error_subida = ""
             for eq, ej in equipos:
-                http("/api/subir_ejemplo?equipo=%s&ejemplo=%s" % (eq, ej), b"")
+                if not esperar_usb(eq):
+                    error_subida = "El montaje no confirma el USB de %s en 30 s" % eq
+                    break
+                subida = http("/api/subir_ejemplo?equipo=%s&ejemplo=%s" % (eq, ej), b"")
+                if not subida.get("ok"):
+                    error_subida = str(subida.get("salida", "subida no confirmada"))
+                    break
+            if error_subida:
+                filas.append((pid, "NO SUBE: " + error_subida, False))
+                continue
             time.sleep(12)
         inf = verificar(pid)
         if inf is None:

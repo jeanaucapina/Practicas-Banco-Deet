@@ -22,9 +22,9 @@ Crear un programa propio que se conecte solo al servidor OPC UA del tablero, lea
 |---|---|---|---|
 | 1 | Ethernet (RJ45) | PC | switch del tablero 1, puerto 1 |
 | 2 | Ethernet (RJ45) | ESP32 PLC | switch del tablero 1, puerto 2 |
-| 3 | Potenciómetro, hilo **amarillo** (SEÑAL) | módulo *potenciómetro* | borne **I0.7** del bloque MODULOS |
-| 4 | Potenciómetro, hilo **rojo** (VCC) | módulo *potenciómetro* | **5V** |
-| 5 | Potenciómetro, hilo **negro** (GND) | módulo *potenciómetro* | banana negra **GND** (arriba a la derecha del panel de bananas) |
+| 3 | Potenciómetro, hilo **negro** (SEÑAL) | módulo *potenciómetro* | borne **I0.7** del bloque MODULOS |
+| 4 | Potenciómetro, hilo **marrón** (VCC) | módulo *potenciómetro* | **5V** |
+| 5 | Potenciómetro, hilo **azul** (GND) | módulo *potenciómetro* | banana negra **GND** (arriba a la derecha del panel de bananas) |
 
 Al preparar, los bornes quedan resaltados. Sin el cableado del potenciómetro, el registro [0] se queda en 0. El potenciómetro es **el mismo módulo** para el Controllino (L6: 24V y A0) y para el ESP32 (aquí: 5V, GND e I0.7).
 

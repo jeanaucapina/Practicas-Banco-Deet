@@ -290,16 +290,16 @@ Cada tablero tiene, sobre la mesa, un bloque de expansión **MÓDULOS** (junto a
 la bandeja de bananas) con bornes neutros — **AI‑1, AI‑2, AI‑3** (analógicos),
 **5V**, **DI‑1…DI‑4** (digitales) y **Q‑1…Q‑4** (lectura de las salidas
 Q0.0–Q0.3) — y, en una regleta elevada delante del tablero, cuatro módulos con
-**sus hilos reales, del color de su función** (VCC rojo, GND negro, señal
-amarillo), sin enchufar a nada:
+**sus hilos reales, del color de su función** (VCC marrón, GND azul, señal
+negro; IEC 60947-5-2), sin enchufar a nada:
 
 - **DHT11**: VCC, DATA, GND. DATA a un AI da la temperatura.
 - **Potenciómetro deslizante** de 9 cm, continuo (0–100 %): VCC, GND, SEÑAL. Se arrastra con la yema, el pellizco, el rayo o el ratón.
 - **2 pulsadores extra** (`EXTRA1`, `EXTRA2`): V+ y SEÑAL.
 - **Motor pequeño**: + a un Q‑x y − a GND; gira mientras esa salida esté a 1.
 
-La práctica es cablearlos como en la realidad: **alimentación primero** (rojo
-al 5V de la bandeja o del bloque MÓDULOS, negro al GND de la bandeja) y la
+La práctica es cablearlos como en la realidad: **alimentación primero** (marrón
+al 5V de la bandeja o del bloque MÓDULOS, azul al GND de la bandeja) y la
 señal al borne que se quiera. Sin alimentar, el módulo no funciona: el
 potenciómetro y el DHT11 leen 0, el pulsador no llega al DI y el motor no gira.
 Los cables se apoyan sobre la mesa, no la atraviesan.

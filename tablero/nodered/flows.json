@@ -139,5 +139,289 @@
         "x": 390,
         "y": 200,
         "wires": []
+    },
+    {
+        "type": "tab",
+        "label": "L10 referencia",
+        "id": "f6278e4790b0682d"
+    },
+    {
+        "id": "l10ref_in",
+        "type": "mqtt in",
+        "z": "f6278e4790b0682d",
+        "name": "ChirpStack up",
+        "topic": "application/+/device/+/event/up",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "l10ref_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 80,
+        "wires": [
+            [
+                "l10ref_fun"
+            ]
+        ]
+    },
+    {
+        "id": "l10ref_fun",
+        "type": "function",
+        "z": "f6278e4790b0682d",
+        "name": "L10.6 a planta/lorawan",
+        "func": "// Practica L10 - Listado L10.6: nodo function de Node-RED detras de un \"mqtt in\" (salida:\n// objeto JSON) suscrito a  application/+/device/+/event/up  en el broker del laboratorio,\n// 192.168.1.50. Con UNA salida hay que devolver [[m1, m2, m3, m4]] (los cuatro, en\n// secuencia, por la misma salida) hacia un \"mqtt out\" sin tema fijo; el [m1, ..., m4] del\n// listado de la guia reparte un mensaje por salida y exige configurar 4 salidas.\n// Salida: los mismos topicos que ya consume el tablero de L9, mas la calidad del enlace.\nlet up = msg.payload;\nlet d = up.uplink_message ? up.uplink_message.decoded_payload    // TTS\n                          : up.object;                           // ChirpStack\nif (!d) { return null; }\nlet meta = up.uplink_message ? up.uplink_message.rx_metadata[0] : up.rxInfo[0];\n\nreturn [[\n  { topic: \"planta/lorawan/temperatura\", payload: d.temperatura },\n  { topic: \"planta/lorawan/nivel\", payload: d.nivel },\n  { topic: \"planta/lorawan/alarma\",\n    payload: (d.alarma_temp || d.alarma_nivel) ? 1 : 0 },\n  { topic: \"planta/lorawan/calidad\",\n    payload: { rssi: meta.rssi, snr: meta.snr, medio: \"LoRaWAN\", ts_nodo: d.ts_iso } }\n]];\n",
+        "outputs": 1,
+        "x": 400,
+        "y": 80,
+        "wires": [
+            [
+                "l10ref_out"
+            ]
+        ]
+    },
+    {
+        "id": "l10ref_out",
+        "type": "mqtt out",
+        "z": "f6278e4790b0682d",
+        "name": "",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "l10ref_broker",
+        "x": 640,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "l10ref_broker",
+        "type": "mqtt-broker",
+        "name": "broker_banco",
+        "broker": "192.168.1.50",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "z": "f6278e4790b0682d"
+    },
+    {
+        "type": "tab",
+        "label": "L10 gráfica LoRaWAN",
+        "id": "49def5651f5d5c6a"
+    },
+    {
+        "id": "l10g_in_t",
+        "type": "mqtt in",
+        "z": "49def5651f5d5c6a",
+        "name": "temperatura",
+        "topic": "planta/lorawan/temperatura",
+        "qos": "0",
+        "datatype": "auto",
+        "broker": "l10g_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 150,
+        "y": 80,
+        "wires": [
+            [
+                "l10g_txt_t",
+                "l10g_ch"
+            ]
+        ]
+    },
+    {
+        "id": "l10g_in_n",
+        "type": "mqtt in",
+        "z": "49def5651f5d5c6a",
+        "name": "nivel",
+        "topic": "planta/lorawan/nivel",
+        "qos": "0",
+        "datatype": "auto",
+        "broker": "l10g_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 140,
+        "wires": [
+            [
+                "l10g_txt_n",
+                "l10g_ch"
+            ]
+        ]
+    },
+    {
+        "id": "l10g_in_c",
+        "type": "mqtt in",
+        "z": "49def5651f5d5c6a",
+        "name": "calidad del enlace",
+        "topic": "planta/lorawan/calidad",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "l10g_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 160,
+        "y": 200,
+        "wires": [
+            [
+                "l10g_fn_q"
+            ]
+        ]
+    },
+    {
+        "id": "l10g_fn_q",
+        "type": "function",
+        "z": "49def5651f5d5c6a",
+        "name": "RSSI / SNR",
+        "func": "const q=msg.payload; if(!q||q.rssi===undefined) return null; return {payload:'RSSI '+q.rssi+' dBm  ·  SNR '+q.snr+' dB'};",
+        "outputs": 1,
+        "x": 360,
+        "y": 200,
+        "wires": [
+            [
+                "l10g_txt_q"
+            ]
+        ]
+    },
+    {
+        "id": "l10g_txt_t",
+        "type": "ui_text",
+        "z": "49def5651f5d5c6a",
+        "group": "l10g_ui_grp",
+        "order": 1,
+        "width": "6",
+        "height": "1",
+        "name": "",
+        "label": "Temperatura [°C]",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "x": 400,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "l10g_txt_n",
+        "type": "ui_text",
+        "z": "49def5651f5d5c6a",
+        "group": "l10g_ui_grp",
+        "order": 2,
+        "width": "6",
+        "height": "1",
+        "name": "",
+        "label": "Nivel [%]",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "x": 380,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "l10g_txt_q",
+        "type": "ui_text",
+        "z": "49def5651f5d5c6a",
+        "group": "l10g_ui_grp",
+        "order": 3,
+        "width": "12",
+        "height": "1",
+        "name": "",
+        "label": "Enlace LoRaWAN",
+        "format": "{{msg.payload}}",
+        "layout": "row-spread",
+        "x": 560,
+        "y": 200,
+        "wires": []
+    },
+    {
+        "id": "l10g_ch",
+        "type": "ui_chart",
+        "z": "49def5651f5d5c6a",
+        "name": "LoRaWAN",
+        "group": "l10g_ui_grp",
+        "order": 4,
+        "width": "12",
+        "height": "6",
+        "label": "Temperatura y nivel recibidos por LoRaWAN",
+        "chartType": "line",
+        "legend": "true",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "esperando ascendentes...",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "100",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#1f77b4",
+            "#d62728",
+            "#aec7e8",
+            "#ff9896",
+            "#98df8a",
+            "#ff7f0e",
+            "#2ca02c",
+            "#9467bd",
+            "#8c564b"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 420,
+        "y": 140,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "l10g_ui_tab",
+        "type": "ui_tab",
+        "name": "L10 LoRaWAN",
+        "icon": "dashboard",
+        "order": 5,
+        "disabled": false,
+        "hidden": false,
+        "z": "49def5651f5d5c6a"
+    },
+    {
+        "id": "l10g_ui_grp",
+        "type": "ui_group",
+        "name": "Banco: Controllino por LoRaWAN",
+        "tab": "l10g_ui_tab",
+        "order": 1,
+        "disp": true,
+        "width": "12",
+        "collapse": false,
+        "z": "49def5651f5d5c6a"
+    },
+    {
+        "id": "l10g_broker",
+        "type": "mqtt-broker",
+        "name": "broker_banco",
+        "broker": "192.168.1.50",
+        "port": "1883",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": "4",
+        "keepalive": "60",
+        "cleansession": true,
+        "z": "49def5651f5d5c6a"
     }
 ]
